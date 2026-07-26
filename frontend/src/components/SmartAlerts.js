@@ -21,20 +21,15 @@ const SmartAlerts = () => {
   };
 
   // Function to let the AI take action
-  const handleActionClick = async (alert) => {
+  const handleActionClick = async (alertItem) => {
     try {
-      await alertsAPI.resolve(alert._id);
+      await alertsAPI.resolve(alertItem._id);
 
-      // Auto-Drafting: If the action suggests ordering, open a pre-filled email to the vendor
-      const rec = alert.recommended_action.toLowerCase();
-      if (rec.includes("purchase") || rec.includes("order") || alert.action_code === "AUTO_ORDER") {
-           const subject = encodeURIComponent(`Purchase Order Request - Nirvahana Automated Alert`);
-           const body = encodeURIComponent(`Dear Vendor,\n\nOur Estate Management AI (Nirvahana) has detected a critical stockout risk.\n\nInsight: ${alert.message}\nAction Required: ${alert.recommended_action}\n\nPlease provide a quotation for the aforementioned items ASAP.\n\nRegards,\nCollege Estate Manager`);
-           window.open(`mailto:vendor@example.com?subject=${subject}&body=${body}`, '_blank');
-      }
+      // Instead of drafting an email to the vendor, show/drop a notification to the admin
+      alert(`📢 Restock alert notification dropped to Admin successfully.`);
 
       // Remove the resolved alert from the UI immediately
-      setAlerts(prev => prev.filter(a => a._id !== alert._id));
+      setAlerts(prev => prev.filter(a => a._id !== alertItem._id));
     } catch (err) {
       console.error("Failed to resolve alert", err);
       alert("System error tracking AI action. Please check connection.");
