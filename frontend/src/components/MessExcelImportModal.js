@@ -52,39 +52,7 @@ const IMPORT_TYPES = {
       { key: 'shopName', label: 'Supplier / Shop Name', synonyms: ['shop name', 'supplier', 'supplier name', 'purchased from(shop name)'] },
       { key: 'particulars', label: 'Particulars / Purpose', synonyms: ['particulars', 'particulers', 'purpose', 'particulers for coking ', 'using on '] },
     ]
-  },
-  consumption: {
-    label: 'Daily Consumption Logs',
-    fields: [
-      { key: 'itemName', label: 'Item Name *', required: true, synonyms: ['item name', 'name of item', 'name of the item', 'name', 'name of the items ', 'name of item'] },
-      { key: 'date', label: 'Issued Date', synonyms: ['issued date', 'date of issued ', 'date', 'issued date', 'date of  issued'] },
-      { key: 'mealType', label: 'Meal Type', synonyms: ['meal', 'meal type', 'purpose of using ', 'particulers'] },
-      { key: 'qtyUsed', label: 'Qty Consumed', synonyms: ['qty', 'qty used', 'quantity issued', 'quantity issued ', 'qty consumed'] },
-      { key: 'uom', label: 'UOM / Unit', synonyms: ['uom', 'unit', 'uom/unit', 'quantity ', 'units'] },
-      { key: 'qtySpoiled', label: 'Qty Spoiled / Waste', synonyms: ['qty spoiled', 'qty wasted', 'spoilage qty'] },
-      { key: 'reason', label: 'Spoilage Reason', synonyms: ['reason', 'spoilage reason', 'reason for waste'] },
-      { key: 'issuedBy', label: 'Issued By', synonyms: ['issued by', 'by'] },
-      { key: 'issuedTo', label: 'Issued To (Cook)', synonyms: ['issued to', 'to', 'cook'] },
-      { key: 'purposeOfUsed', label: 'Purpose of Used', synonyms: ['purpose of used ', 'purpose of used', 'purpose of using '] },
-      { key: 'particulars', label: 'Particulars', synonyms: ['particulars', 'particulers', 'particulars for extra cooking '] },
-    ]
-  },
-  'served-logs': {
-    label: 'Served Meals & Headcount',
-    fields: [
-      { key: 'date', label: 'Date served', synonyms: ['date ', 'date', 'served date'] },
-      { key: 'mealType', label: 'Meal Type (e.g. LUNCH)', synonyms: ['meal type', 'meal', 'type'] },
-      { key: 'itemsNames', label: 'Dishes Served *', required: true, synonyms: ['items names', 'dishes', 'dishes served', 'food served', 'items names '] },
-      { key: 'foodLeftOver', label: 'Leftover Food', synonyms: ['food left over', 'leftover', 'food lift over', 'food leftover'] },
-      { key: 'feedback', label: 'Feedback Rating', synonyms: ['feed back', 'feedback', 'rating'] },
-      { key: 'boysHostel', label: 'Boys Headcount', synonyms: [' boys hostel', ' boys hostal', 'boys headcount', 'boys count', ' boys hostel'] },
-      { key: 'girlsHostel', label: 'Girls Headcount', synonyms: ['girls hostel', 'girls  hostal', 'girls headcount', 'girls count', 'girls  hostel'] },
-      { key: 'externals', label: 'Externals Count', synonyms: ['externals', 'external\'s ', 'externals count'] },
-      { key: 'trainers', label: 'Trainers Count', synonyms: ['trainers', 'trainers ', 'trainers count'] },
-      { key: 'guestsFaculty', label: 'Guests/Faculty Count', synonyms: ['guests/faculty', 'guests', 'faculty', 'guests/faculty count', 'guests/faculty'] },
-      { key: 'staffWardens', label: 'Staff & Wardens Count', synonyms: ['staff&wardens', 'staff', 'wardens', 'staff count'] },
-      { key: 'others', label: 'Others Count', synonyms: ['others', 'others count'] },
-    ]
+
   },
   'groceries-supplies': {
     label: 'Groceries Supplies',
@@ -200,12 +168,6 @@ export default function MessExcelImportModal({ onClose, onImported }) {
       } else if (importType === 'purchases') {
         const found = wb.SheetNames.find(s => s.toLowerCase().includes('purchase') || s.toLowerCase().includes('purchese'));
         if (found) defaultSheet = found;
-      } else if (importType === 'consumption') {
-        const found = wb.SheetNames.find(s => s.toLowerCase().includes('supply') || s.toLowerCase().includes('supplys'));
-        if (found) defaultSheet = found;
-      } else if (importType === 'served-logs') {
-        const found = wb.SheetNames.find(s => s.toLowerCase().includes('menu') || s.toLowerCase().includes('day wise'));
-        if (found) defaultSheet = found;
       } else if (importType === 'groceries-supplies') {
         const found = wb.SheetNames.find(s => s.toLowerCase().includes('grocery') || s.toLowerCase().includes('groceries') || s.toLowerCase().includes('supply') || s.toLowerCase().includes('supplies'));
         if (found) defaultSheet = found;
@@ -291,14 +253,6 @@ export default function MessExcelImportModal({ onClose, onImported }) {
         if (!mapped.itemName || mapped.itemName.toString().trim() === '') errors.push('Item name is required');
         mapped.quantityPurchased = parseFloat(mapped.quantityPurchased) || 0;
         mapped.unitPrice = parseFloat(mapped.unitPrice) || 0;
-      } else if (importType === 'consumption') {
-        if (!mapped.itemName || mapped.itemName.toString().trim() === '') errors.push('Item name is required');
-        mapped.qtyUsed = parseFloat(mapped.qtyUsed) || 0;
-        mapped.qtySpoiled = parseFloat(mapped.qtySpoiled) || 0;
-      } else if (importType === 'served-logs') {
-        if (!mapped.itemsNames || mapped.itemsNames.toString().trim() === '') errors.push('Dishes served names required');
-        mapped.date = mapped.date || new Date().toISOString().split('T')[0];
-        mapped.mealType = (mapped.mealType || 'GENERAL').toUpperCase().trim();
       } else if (importType === 'groceries-supplies') {
         if (!mapped.itemName || mapped.itemName.toString().trim() === '') errors.push('Item Name is required');
         mapped.quantityIssued = parseFloat(mapped.quantityIssued) || 0;
@@ -327,10 +281,6 @@ export default function MessExcelImportModal({ onClose, onImported }) {
         res = await messAPI.bulkImportItems(validRows);
       } else if (importType === 'purchases') {
         res = await messAPI.bulkImportPurchases(validRows);
-      } else if (importType === 'consumption') {
-        res = await messAPI.bulkImportConsumption(validRows);
-      } else if (importType === 'served-logs') {
-        res = await messAPI.bulkImportServedLogs(validRows);
       } else if (importType === 'groceries-supplies') {
         res = await messAPI.bulkImportGroceriesSupplies(validRows);
       }

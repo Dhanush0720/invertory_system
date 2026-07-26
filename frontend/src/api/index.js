@@ -122,6 +122,9 @@ export const messAPI = {
   createGroceriesSupply: (data) => isDemo() ? mockMessAPI.createGroceriesSupply(data) : API.post('/mess/groceries-supplies', data),
   deleteGroceriesSupply: (id) => isDemo() ? mockMessAPI.deleteGroceriesSupply(id) : API.delete(`/mess/groceries-supplies/${id}`),
   bulkImportGroceriesSupplies: (data) => isDemo() ? mockMessAPI.bulkImportGroceriesSupplies(data) : API.post('/mess/groceries-supplies/bulk-import', data),
+  getVegetableLogs: () => isDemo() ? mockMessAPI.getVegetableLogs() : API.get('/mess/vegetable-logs'),
+  createVegetableLog: (data) => isDemo() ? mockMessAPI.createVegetableLog(data) : API.post('/mess/vegetable-logs', data),
+  deleteVegetableLog: (id) => isDemo() ? mockMessAPI.deleteVegetableLog(id) : API.delete(`/mess/vegetable-logs/${id}`),
 };
 
 export default API;

@@ -6,6 +6,7 @@ const MessMenu = require('../models/MessMenu');
 const MessPurchase = require('../models/MessPurchase');
 const MessServedLog = require('../models/MessServedLog');
 const DailyGroceriesSupply = require('../models/DailyGroceriesSupply');
+const MessVegetableLog = require('../models/MessVegetableLog');
 const { protect, authorize } = require('../middleware/auth');
 
 function normalizeUOM(uom) {
@@ -747,6 +748,94 @@ router.post('/groceries-supplies/bulk-import', protect, authorize('admin', 'mess
     res.json({ imported, failed, errors });
   } catch (err) {
     res.status(500).json({ message: err.message || 'Bulk import groceries supplies failed' });
+  }
+});
+
+// ── VEGETABLES CONSUMPTION & DAMAGE ROUTES ──
+
+// GET /api/mess/vegetable-logs - Fetch all vegetable consumption/damage logs
+router.get('/vegetable-logs', protect, async (req, res) => {
+  try {
+    const logs = await MessVegetableLog.find()
+      .populate('item', 'name nameTelugu category uom quantity')
+      .populate('recordedBy', 'name email')
+      .sort({ date: -1 });
+    res.json(logs);
+  } catch (err) {
+    res.status(500).json({ message: 'Failed to fetch vegetable logs' });
+  }
+});
+
+// POST /api/mess/vegetable-logs - Create a vegetable log (decrements stock)
+router.post('/vegetable-logs', protect, authorize('admin', 'mess', 'mess_staff'), async (req, res) => {
+  try {
+    const { item, date, quantityUsed, quantityDamaged, damagedReason, issuedTo, issuedBy, purpose } = req.body;
+
+    if (!item) return res.status(400).json({ message: 'Vegetable item is required' });
+    const used = Number(quantityUsed) || 0;
+    const damaged = Number(quantityDamaged) || 0;
+
+    if (used < 0 || damaged < 0) {
+      return res.status(400).json({ message: 'Quantity used and quantity damaged must be non-negative' });
+    }
+
+    const totalToReduce = used + damaged;
+
+    if (totalToReduce <= 0) {
+      return res.status(400).json({ message: 'Either quantity used or quantity damaged must be greater than 0' });
+    }
+
+    const messItem = await MessItem.findById(item);
+    if (!messItem) return res.status(404).json({ message: 'Vegetable item not found in catalog' });
+
+    if (messItem.category !== 'VEGETABLE') {
+      return res.status(400).json({ message: 'Item category must be VEGETABLE' });
+    }
+
+    // Validate sufficient stock
+    if (messItem.quantity < totalToReduce) {
+      return res.status(400).json({ message: `Insufficient stock for ${messItem.name}! Available: ${messItem.quantity} ${messItem.uom}, Requested: ${totalToReduce} ${messItem.uom}` });
+    }
+
+    // Decrement stock
+    messItem.quantity -= totalToReduce;
+    await messItem.save();
+
+    const newLog = await MessVegetableLog.create({
+      item,
+      itemName: messItem.name,
+      date: date || undefined,
+      quantityUsed: used,
+      quantityDamaged: damaged,
+      uom: messItem.uom,
+      damagedReason: damagedReason || undefined,
+      issuedTo: issuedTo || undefined,
+      issuedBy: issuedBy || undefined,
+      purpose: purpose || undefined,
+      recordedBy: req.user._id
+    });
+
+    res.status(201).json(newLog);
+  } catch (err) {
+    res.status(400).json({ message: err.message || 'Failed to record vegetable log' });
+  }
+});
+
+// DELETE /api/mess/vegetable-logs/:id - Delete a vegetable log (reverts stock)
+router.delete('/vegetable-logs/:id', protect, authorize('admin', 'mess'), async (req, res) => {
+  try {
+    const log = await MessVegetableLog.findById(req.params.id);
+    if (!log) return res.status(404).json({ message: 'Vegetable log not found' });
+
+    const totalToRevert = (log.quantityUsed || 0) + (log.quantityDamaged || 0);
+
+    // Revert stock
+    await MessItem.findByIdAndUpdate(log.item, { $inc: { quantity: totalToRevert } });
+    await MessVegetableLog.findByIdAndDelete(req.params.id);
+
+    res.json({ message: 'Vegetable log record deleted and stock reverted' });
+  } catch (err) {
+    res.status(500).json({ message: 'Failed to delete vegetable log record' });
   }
 });
 

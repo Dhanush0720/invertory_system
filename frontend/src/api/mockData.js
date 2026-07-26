@@ -14,6 +14,7 @@ const MOCK_MESS_MENU_KEY = 'demo_mess_menu';
 const MOCK_MESS_PURCHASES_KEY = 'demo_mess_purchases';
 const MOCK_MESS_SERVED_LOGS_KEY = 'demo_mess_served_logs';
 const MOCK_MESS_GROCERIES_SUPPLIES_KEY = 'demo_groceries_supplies';
+const MOCK_MESS_VEGETABLE_LOGS_KEY = 'demo_mess_vegetable_logs';
 const MOCK_USERS_KEY = 'demo_users';
 
 const INITIAL_USERS = [
@@ -1581,5 +1582,88 @@ export const mockMessAPI = {
     setCollection(MOCK_MESS_GROCERIES_SUPPLIES_KEY, list);
     addAuditLog('MESS_BULK_GROCERIES_SUPPLIES', `Imported ${imported} groceries supplies in batch`);
     return simulateLatency({ imported, failed, errors });
+  },
+  getVegetableLogs: () => {
+    const list = getCollection(MOCK_MESS_VEGETABLE_LOGS_KEY);
+    const items = getCollection(MOCK_MESS_ITEMS_KEY);
+    // Populate items details just in case
+    return simulateLatency(list.map(l => {
+      const itemId = l.item?._id || l.item;
+      const matchedItem = items.find(i => i._id === itemId);
+      return {
+        ...l,
+        item: matchedItem ? { _id: matchedItem._id, name: matchedItem.name, nameTelugu: matchedItem.nameTelugu, category: matchedItem.category, uom: matchedItem.uom, quantity: matchedItem.quantity } : l.item
+      };
+    }));
+  },
+  createVegetableLog: (data) => {
+    const list = getCollection(MOCK_MESS_VEGETABLE_LOGS_KEY);
+    const items = getCollection(MOCK_MESS_ITEMS_KEY);
+    const { item: itemId, date, quantityUsed, quantityDamaged, damagedReason, issuedTo, issuedBy, purpose } = data;
+
+    const matchIdx = items.findIndex(i => i._id === itemId);
+    if (matchIdx === -1) return Promise.reject({ response: { data: { message: 'Vegetable item not found in catalog' } } });
+
+    const matchedItem = items[matchIdx];
+    if (matchedItem.category !== 'VEGETABLE') {
+      return Promise.reject({ response: { data: { message: 'Item category must be VEGETABLE' } } });
+    }
+
+    const used = Number(quantityUsed) || 0;
+    const damaged = Number(quantityDamaged) || 0;
+
+    if (used < 0 || damaged < 0) {
+      return Promise.reject({ response: { data: { message: 'Quantity used and quantity damaged must be non-negative' } } });
+    }
+
+    const totalToReduce = used + damaged;
+
+    if (matchedItem.quantity < totalToReduce) {
+      return Promise.reject({ response: { data: { message: `Insufficient stock for ${matchedItem.name}! Available: ${matchedItem.quantity} ${matchedItem.uom}, Requested: ${totalToReduce}` } } });
+    }
+
+    // Decrement stock
+    items[matchIdx].quantity -= totalToReduce;
+    setCollection(MOCK_MESS_ITEMS_KEY, items);
+
+    const newLog = {
+      _id: `mvl-${Date.now()}`,
+      itemName: matchedItem.name,
+      item: { _id: itemId, name: matchedItem.name, nameTelugu: matchedItem.nameTelugu, category: matchedItem.category, uom: matchedItem.uom, quantity: items[matchIdx].quantity },
+      date: date || new Date().toISOString(),
+      uom: matchedItem.uom,
+      quantityUsed: used,
+      quantityDamaged: damaged,
+      damagedReason: damagedReason || '',
+      issuedTo: issuedTo || '',
+      issuedBy: issuedBy || '',
+      purpose: purpose || '',
+      recordedBy: { name: 'Guest Explorer', email: 'guest@nirvahana.com' }
+    };
+
+    list.unshift(newLog);
+    setCollection(MOCK_MESS_VEGETABLE_LOGS_KEY, list);
+    addAuditLog('MESS_VEGETABLE_LOG', `Logged vegetable consumption: ${used} ${matchedItem.uom} and damaged: ${damaged} ${matchedItem.uom} of ${matchedItem.name}`);
+    return simulateLatency(newLog);
+  },
+  deleteVegetableLog: (id) => {
+    let list = getCollection(MOCK_MESS_VEGETABLE_LOGS_KEY);
+    const log = list.find(l => l._id === id);
+    if (!log) return Promise.reject({ response: { data: { message: 'Vegetable log not found' } } });
+
+    // Increment stock back
+    const items = getCollection(MOCK_MESS_ITEMS_KEY);
+    const itemId = log.item?._id || log.item;
+    const matchIdx = items.findIndex(i => i._id === itemId);
+    const totalToRevert = (log.quantityUsed || 0) + (log.quantityDamaged || 0);
+    if (matchIdx !== -1) {
+      items[matchIdx].quantity += totalToRevert;
+      setCollection(MOCK_MESS_ITEMS_KEY, items);
+    }
+
+    list = list.filter(l => l._id !== id);
+    setCollection(MOCK_MESS_VEGETABLE_LOGS_KEY, list);
+    addAuditLog('MESS_VEGETABLE_LOG_DELETE', `Deleted vegetable log and reverted stock`);
+    return simulateLatency({ message: 'Vegetable log record deleted' });
   }
 };

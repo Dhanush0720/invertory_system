@@ -575,271 +575,6 @@ function StockCatalogTab() {
   );
 }
 
-// ═════════════════════════════════════════════════════════════════════════════
-// 2. CONSUMPTION LOGGER TAB
-// ═════════════════════════════════════════════════════════════════════════════
-function ConsumptionLoggerTab() {
-  const { can } = useAuth();
-  const [items, setItems] = useState([]);
-  const [logs, setLogs] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [mealType, setMealType] = useState('LUNCH');
-  const UOM_OPTIONS = ['Kg', 'Grams', 'Packets', 'Liters', 'Nos', 'Boxes', 'Bags', 'Bundles', 'Pieces'];
-  const [usedEntries, setUsedEntries] = useState([{ item: '', qtyUsed: '', uom: '' }]);
-  const [spoilEntries, setSpoilEntries] = useState([]);
-  const [submitting, setSubmitting] = useState(false);
-
-  // New fields
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
-  const [issuedBy, setIssuedBy] = useState('');
-  const [issuedTo, setIssuedTo] = useState('');
-  const [purposeOfUsed, setPurposeOfUsed] = useState('');
-  const [particulars, setParticulars] = useState('');
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [itemsRes, logsRes] = await Promise.all([messAPI.getItems(), messAPI.getConsumptionLogs()]);
-      setItems(itemsRes.data);
-      setLogs(logsRes.data);
-    } catch (e) { console.error(e); }
-    setLoading(false);
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
-
-  const handleLog = async (e) => {
-    e.preventDefault();
-    setSubmitting(true);
-    try {
-      const itemsUsed = usedEntries.filter(u => u.item && u.qtyUsed > 0).map(u => ({ item: u.item, qtyUsed: Number(u.qtyUsed), uom: u.uom || 'Kg' }));
-      const spoilage = spoilEntries.filter(s => s.item && s.qtySpoiled > 0).map(s => ({ item: s.item, qtySpoiled: Number(s.qtySpoiled), reason: s.reason || '', uom: s.uom || 'Kg' }));
-      if (itemsUsed.length === 0 && spoilage.length === 0) { alert('Add at least one item consumed or spoiled'); setSubmitting(false); return; }
-      
-      await messAPI.logConsumption({
-        mealType,
-        itemsUsed,
-        spoilage,
-        date,
-        issuedBy,
-        issuedTo,
-        purposeOfUsed,
-        particulars
-      });
-
-      setUsedEntries([{ item: '', qtyUsed: '', uom: '' }]);
-      setSpoilEntries([]);
-      setIssuedBy('');
-      setIssuedTo('');
-      setPurposeOfUsed('');
-      setParticulars('');
-      load();
-    } catch (e) {
-      alert(e.response?.data?.message || 'Error logging consumption');
-    }
-    setSubmitting(false);
-  };
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      {/* Log Form */}
-      {can('add') && (
-        <form onSubmit={handleLog} style={cardStyle}>
-          <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text)', marginBottom: 18, fontFamily: 'var(--font-heading)', display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{ fontSize: 22 }}>📋</span> Log Daily Consumption
-        </div>
-
-        {/* Issued Context Fields */}
-        <div className="form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14, marginBottom: 16 }}>
-          <div>
-            <label style={labelStyle}>Date of Issued</label>
-            <input style={inputStyle} type="date" required value={date} onChange={e => setDate(e.target.value)} />
-          </div>
-          <div>
-            <label style={labelStyle}>Issued By</label>
-            <input style={inputStyle} placeholder="e.g. Murali krishna" value={issuedBy} onChange={e => setIssuedBy(e.target.value)} />
-          </div>
-          <div>
-            <label style={labelStyle}>Issued To</label>
-            <input style={inputStyle} placeholder="e.g. MAREYAMMA-MASTER" value={issuedTo} onChange={e => setIssuedTo(e.target.value)} />
-          </div>
-          <div>
-            <label style={labelStyle}>Purpose of Cooking</label>
-            <input style={inputStyle} placeholder="e.g. SAMBAR, TIFFIN, VEG CURRY" value={purposeOfUsed} onChange={e => setPurposeOfUsed(e.target.value)} />
-          </div>
-          <div style={{ gridColumn: 'span 2' }}>
-            <label style={labelStyle}>Particulars (For Extra Cooking)</label>
-            <input style={inputStyle} placeholder="e.g. FOR FFC PURPOSE 50 MEMBERS EXTRA TIFFIN,LUNCH" value={particulars} onChange={e => setParticulars(e.target.value)} />
-          </div>
-        </div>
-
-        <div style={{ marginBottom: 16 }}>
-          <label style={labelStyle}>Meal Type</label>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {MEAL_TYPES.map(m => (
-              <button key={m} type="button"
-                onClick={() => setMealType(m)}
-                style={{
-                  ...btnSecondary,
-                  background: mealType === m ? 'var(--accent)' : 'var(--accent-subtle)',
-                  color: mealType === m ? '#fff' : 'var(--text2)',
-                  border: mealType === m ? '1px solid var(--accent)' : '1px solid var(--border)',
-                  fontWeight: mealType === m ? 700 : 500,
-                }}
-              >
-                {m === 'BREAKFAST' ? '🌅' : m === 'LUNCH' ? '☀️' : m === 'SNACKS' ? '🍪' : '🌙'} {m}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Items Used */}
-        <div style={{ marginBottom: 16 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-            <label style={{ ...labelStyle, marginBottom: 0 }}>Items Consumed</label>
-            <button type="button" style={{ ...btnSecondary, padding: '4px 12px', fontSize: 11 }} onClick={() => setUsedEntries([...usedEntries, { item: '', qtyUsed: '', uom: '' }])}>+ Add Row</button>
-          </div>
-          {usedEntries.map((entry, idx) => {
-            const selectedItem = items.find(i => i._id === entry.item);
-            return (
-            <div key={idx} className="form-flex-row" style={{ display: 'flex', gap: 10, marginBottom: 8, alignItems: 'center' }}>
-              <div style={{ flex: 2, minWidth: 150 }}>
-                <SearchableSelect
-                  options={items}
-                  placeholder="Select item..."
-                  value={entry.item}
-                  onChange={val => {
-                    const copy = [...usedEntries];
-                    copy[idx].item = val;
-                    const selItem = items.find(i => i._id === val);
-                    copy[idx].uom = selItem ? (selItem.uom || 'Kg') : '';
-                    setUsedEntries(copy);
-                  }}
-                  labelExtractor={i => `${i.name} ${i.nameTelugu ? `(${i.nameTelugu})` : ''} (${i.quantity} ${i.uom} avail)`}
-                  valueExtractor={i => i._id}
-                />
-              </div>
-              <div style={{ flex: 1 }}>
-                <input style={inputStyle} type="number" min="0" step="0.1" placeholder="Qty used" value={entry.qtyUsed}
-                  onChange={e => { const copy = [...usedEntries]; copy[idx].qtyUsed = e.target.value; setUsedEntries(copy); }} />
-              </div>
-              <div style={{ width: 100 }}>
-                <select style={{ ...selectStyle, textAlign: 'center', fontWeight: 600, color: 'var(--accent)' }} value={entry.uom} onChange={e => { const copy = [...usedEntries]; copy[idx].uom = e.target.value; setUsedEntries(copy); }}>
-                  <option value="">Unit</option>
-                  {UOM_OPTIONS.map(u => <option key={u} value={u}>{u}</option>)}
-                </select>
-              </div>
-              {usedEntries.length > 1 && (
-                <button type="button" style={{ ...btnDanger, padding: '6px 10px' }} onClick={() => setUsedEntries(usedEntries.filter((_, i) => i !== idx))}>✕</button>
-              )}
-            </div>
-            );
-          })}
-        </div>
-
-        {/* Spoilage */}
-        <div style={{ marginBottom: 16 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-            <label style={{ ...labelStyle, marginBottom: 0 }}>Spoilage / Waste (Optional)</label>
-            <button type="button" style={{ ...btnSecondary, padding: '4px 12px', fontSize: 11 }} onClick={() => setSpoilEntries([...spoilEntries, { item: '', qtySpoiled: '', reason: '', uom: '' }])}>+ Add Spoilage</button>
-          </div>
-          {spoilEntries.map((entry, idx) => {
-            const selectedItem = items.find(i => i._id === entry.item);
-            return (
-            <div key={idx} className="form-flex-row" style={{ display: 'flex', gap: 10, marginBottom: 8, alignItems: 'center' }}>
-              <div style={{ flex: 2, minWidth: 150 }}>
-                <SearchableSelect
-                  options={items}
-                  placeholder="Select item..."
-                  value={entry.item}
-                  onChange={val => {
-                    const copy = [...spoilEntries];
-                    copy[idx].item = val;
-                    const selItem = items.find(i => i._id === val);
-                    copy[idx].uom = selItem ? (selItem.uom || 'Kg') : '';
-                    setSpoilEntries(copy);
-                  }}
-                  labelExtractor={i => `${i.name} ${i.nameTelugu ? `(${i.nameTelugu})` : ''} (${i.quantity} ${i.uom} avail)`}
-                  valueExtractor={i => i._id}
-                />
-              </div>
-              <div style={{ flex: 1 }}>
-                <input style={inputStyle} type="number" min="0" step="0.1" placeholder="Qty spoiled" value={entry.qtySpoiled}
-                  onChange={e => { const copy = [...spoilEntries]; copy[idx].qtySpoiled = e.target.value; setSpoilEntries(copy); }} />
-              </div>
-              <div style={{ width: 100 }}>
-                <select style={{ ...selectStyle, textAlign: 'center', fontWeight: 600, color: 'var(--accent)' }} value={entry.uom} onChange={e => { const copy = [...spoilEntries]; copy[idx].uom = e.target.value; setSpoilEntries(copy); }}>
-                  <option value="">Unit</option>
-                  {UOM_OPTIONS.map(u => <option key={u} value={u}>{u}</option>)}
-                </select>
-              </div>
-              <input style={{ ...inputStyle, flex: 1.5 }} placeholder="Reason (e.g. rotted)" value={entry.reason}
-                onChange={e => { const copy = [...spoilEntries]; copy[idx].reason = e.target.value; setSpoilEntries(copy); }} />
-              <button type="button" style={{ ...btnDanger, padding: '6px 10px' }} onClick={() => setSpoilEntries(spoilEntries.filter((_, i) => i !== idx))}>✕</button>
-            </div>
-            );
-          })}
-        </div>
-
-        <button type="submit" disabled={submitting} style={{ ...btnPrimary, opacity: submitting ? 0.6 : 1 }}>
-          {submitting ? 'Logging...' : '✅ Log Consumption'}
-        </button>
-      </form>
-      )}
-
-      {/* History Table */}
-      <div style={cardStyle}>
-        <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text)', marginBottom: 16, fontFamily: 'var(--font-heading)', display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{ fontSize: 20 }}>📜</span> Consumption History
-        </div>
-        {loading ? (
-          <div style={{ textAlign: 'center', padding: 30, color: 'var(--text3)' }}>Loading logs...</div>
-        ) : logs.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: 30, color: 'var(--text3)' }}>No consumption logs yet. Start by logging a meal above!</div>
-        ) : (
-          <div style={{ overflow: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                  {['Date', 'Meal', 'Items Consumed', 'Spoilage', 'Issued To', 'Issued By', 'Purpose / Particulars', 'Logged By'].map((h, i) => (
-                    <th key={i} style={{ padding: '12px 14px', textAlign: 'left', fontSize: 10, fontWeight: 700, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '0.8px', background: 'var(--accent-subtle)' }}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {logs.slice(0, 20).map(log => (
-                  <tr key={log._id} style={{ borderBottom: '1px solid var(--border)' }}>
-                    <td style={{ padding: '12px 14px', color: 'var(--text)', fontWeight: 500, whiteSpace: 'nowrap' }}>
-                      {new Date(log.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
-                    </td>
-                    <td style={{ padding: '12px 14px' }}>
-                      <span style={{ background: 'var(--accent-subtle)', color: 'var(--accent)', padding: '3px 10px', borderRadius: 12, fontSize: 10, fontWeight: 700, border: '1px solid var(--border)' }}>{log.mealType}</span>
-                    </td>
-                    <td style={{ padding: '12px 14px', color: 'var(--text2)', fontSize: 11 }}>
-                      {log.itemsUsed?.map(u => `${u.item?.name || 'Item'}: ${u.qtyUsed} ${u.item?.uom || ''}`).join(', ') || '—'}
-                    </td>
-                    <td style={{ padding: '12px 14px', fontSize: 11 }}>
-                      {log.spoilage?.length > 0 ? (
-                        <span style={{ color: '#f04040' }}>{log.spoilage.map(s => `${s.item?.name || 'Item'}: ${s.qtySpoiled} (${s.reason})`).join(', ')}</span>
-                      ) : <span style={{ color: 'var(--text3)' }}>None</span>}
-                    </td>
-                    <td style={{ padding: '12px 14px', color: 'var(--text2)' }}>{log.issuedTo || '—'}</td>
-                    <td style={{ padding: '12px 14px', color: 'var(--text2)' }}>{log.issuedBy || '—'}</td>
-                    <td style={{ padding: '12px 14px', color: 'var(--text3)', fontSize: 11 }}>
-                      <div style={{ fontWeight: 600, color: 'var(--text)' }}>{log.purposeOfUsed || '—'}</div>
-                      {log.particulars && <div style={{ fontSize: 10, color: 'var(--text3)', marginTop: 2 }}>{log.particulars}</div>}
-                    </td>
-                    <td style={{ padding: '12px 14px', color: 'var(--text3)' }}>{log.recordedBy?.name || '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
 
 // ═════════════════════════════════════════════════════════════════════════════
 // 3. WEEKLY MENU TAB
@@ -1390,36 +1125,41 @@ function PurchasesTab() {
   );
 }
 
+
 // ═════════════════════════════════════════════════════════════════════════════
-// 6. SERVED MEALS LOG TAB
 // ═════════════════════════════════════════════════════════════════════════════
-function ServedMealsTab() {
-  const { can } = useAuth();
+// 6. VEG VEGETABLES CONSUME TAB
+// ═════════════════════════════════════════════════════════════════════════════
+function VegetableLogsTab() {
+  const { can, user } = useAuth();
+  const [items, setItems] = useState([]);
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [showForm, setShowForm] = useState(false);
+  const [search, setSearch] = useState('');
 
   const [form, setForm] = useState({
+    item: '',
     date: new Date().toISOString().split('T')[0],
-    mealType: 'LUNCH',
-    itemsNames: '',
-    foodLeftOver: '',
-    feedback: 'GOOD',
-    boysHostel: '',
-    girlsHostel: '',
-    externals: '',
-    trainers: '',
-    guestsFaculty: '',
-    staffWardens: '',
-    others: '',
+    quantityUsed: '',
+    quantityDamaged: '',
+    damagedReason: '',
+    issuedTo: '',
+    issuedBy: '',
+    purpose: ''
   });
 
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await messAPI.getServedLogs();
-      setLogs(res.data);
+      const [itemsRes, logsRes] = await Promise.all([
+        messAPI.getItems(),
+        messAPI.getVegetableLogs()
+      ]);
+      const vegItems = itemsRes.data.filter(i => i.category === 'VEGETABLE');
+      setItems(vegItems);
+      setLogs(logsRes.data);
     } catch (e) {
       console.error(e);
     }
@@ -1430,185 +1170,225 @@ function ServedMealsTab() {
     loadData();
   }, [loadData]);
 
+  const selectedItem = items.find(i => i._id === form.item);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!form.item) {
+      alert('Please select a vegetable item from the catalog');
+      return;
+    }
+    const used = Number(form.quantityUsed) || 0;
+    const damaged = Number(form.quantityDamaged) || 0;
+
+    if (used < 0 || damaged < 0) {
+      alert('Quantities cannot be negative');
+      return;
+    }
+
+    const totalToReduce = used + damaged;
+
+    if (totalToReduce <= 0) {
+      alert('Quantity used or quantity damaged must be greater than 0');
+      return;
+    }
+
+    if (selectedItem && selectedItem.quantity < totalToReduce) {
+      alert(`Insufficient stock! Available: ${selectedItem.quantity} ${selectedItem.uom}, Requested total: ${totalToReduce} ${selectedItem.uom}`);
+      return;
+    }
+
     setSubmitting(true);
     try {
-      await messAPI.createServedLog(form);
+      await messAPI.createVegetableLog({
+        ...form,
+        quantityUsed: used,
+        quantityDamaged: damaged
+      });
       setForm({
+        item: '',
         date: new Date().toISOString().split('T')[0],
-        mealType: 'LUNCH',
-        itemsNames: '',
-        foodLeftOver: '',
-        feedback: 'GOOD',
-        boysHostel: '',
-        girlsHostel: '',
-        externals: '',
-        trainers: '',
-        guestsFaculty: '',
-        staffWardens: '',
-        others: '',
+        quantityUsed: '',
+        quantityDamaged: '',
+        damagedReason: '',
+        issuedTo: '',
+        issuedBy: '',
+        purpose: ''
       });
       setShowForm(false);
       loadData();
     } catch (e) {
-      alert(e.response?.data?.message || 'Error saving meal log');
+      alert(e.response?.data?.message || 'Error recording vegetable log');
     }
     setSubmitting(false);
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Delete this served meal log?')) return;
+    if (!window.confirm('Delete this vegetable log record? This will revert/increase the vegetable item stock.')) return;
     try {
-      await messAPI.deleteServedLog(id);
+      await messAPI.deleteVegetableLog(id);
       loadData();
     } catch (e) {
-      alert(e.response?.data?.message || 'Error deleting log');
+      alert(e.response?.data?.message || 'Error deleting vegetable log');
     }
   };
 
-  const totalMealsServed = logs.length;
-  const avgAttendance = logs.length > 0 ? Math.round(logs.reduce((acc, l) => acc + (l.total || 0), 0) / logs.length) : 0;
+  const filteredLogs = logs.filter(log => {
+    if (!search) return true;
+    const q = search.toLowerCase();
+    return (
+      (log.itemName || '').toLowerCase().includes(q) ||
+      (log.issuedTo || '').toLowerCase().includes(q) ||
+      (log.issuedBy || '').toLowerCase().includes(q) ||
+      (log.purpose || '').toLowerCase().includes(q) ||
+      (log.damagedReason || '').toLowerCase().includes(q)
+    );
+  });
+
+  const totalUsedWeight = logs.reduce((acc, log) => acc + (log.quantityUsed || 0), 0);
+  const totalDamagedWeight = logs.reduce((acc, log) => acc + (log.quantityDamaged || 0), 0);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       {/* KPI Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
         <div style={{ ...cardStyle, padding: 18, background: 'linear-gradient(135deg, var(--accent)08, transparent)', borderColor: 'var(--accent)30' }}>
-          <div style={{ fontSize: 10, color: 'var(--text3)', textTransform: 'uppercase', fontWeight: 600 }}>Meals Logged</div>
-          <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--text)', fontFamily: 'var(--font-heading)', marginTop: 4 }}>{totalMealsServed}</div>
+          <div style={{ fontSize: 10, color: 'var(--text3)', textTransform: 'uppercase', fontWeight: 600 }}>Total Vegetables Used</div>
+          <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--text)', fontFamily: 'var(--font-heading)', marginTop: 4 }}>
+            {totalUsedWeight.toLocaleString('en-IN')} Kg/Units
+          </div>
         </div>
-        <div style={{ ...cardStyle, padding: 18, background: 'linear-gradient(135deg, var(--success)08, transparent)', borderColor: 'var(--success)30' }}>
-          <div style={{ fontSize: 10, color: 'var(--text3)', textTransform: 'uppercase', fontWeight: 600 }}>Avg Headcount Per Meal</div>
-          <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--success)', fontFamily: 'var(--font-heading)', marginTop: 4 }}>{avgAttendance} pax</div>
+        <div style={{ ...cardStyle, padding: 18, background: 'linear-gradient(135deg, var(--danger, #f04040)08, transparent)', borderColor: 'var(--danger, #f04040)30' }}>
+          <div style={{ fontSize: 10, color: 'var(--text3)', textTransform: 'uppercase', fontWeight: 600 }}>Total Vegetables Damaged</div>
+          <div style={{ fontSize: 26, fontWeight: 800, color: '#f04040', fontFamily: 'var(--font-heading)', marginTop: 4 }}>
+            {totalDamagedWeight.toLocaleString('en-IN')} Kg/Units
+          </div>
         </div>
       </div>
 
       {/* Toolbar */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         {can('add') && (
           <button style={btnPrimary} onClick={() => setShowForm(!showForm)}>
-            {showForm ? '✕ Cancel' : '＋ Add Served Meal Record'}
+            {showForm ? '✕ Cancel' : '＋ Log Veg Consumption & Spoilage'}
           </button>
         )}
+        <input
+          placeholder="Search logs..."
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          style={{ ...inputStyle, maxWidth: 240 }}
+        />
       </div>
 
       {/* Form */}
       {showForm && can('add') && (
         <form onSubmit={handleSubmit} style={cardStyle}>
           <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text)', marginBottom: 18, fontFamily: 'var(--font-heading)' }}>
-            🍽️ Log Served Meal & Attendance Headcount
+            🥦 Log Vegetables Consumption & Damaged Quantity
           </div>
-          
-          <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--accent)', marginBottom: 10 }}>Meal Information</div>
+
           <div className="form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14, marginBottom: 16 }}>
             <div>
-              <label style={labelStyle}>Date Served</label>
+              <label style={labelStyle}>Select Vegetable *</label>
+              <SearchableSelect
+                options={items}
+                placeholder="Search vegetable..."
+                value={form.item}
+                onChange={val => setForm({ ...form, item: val })}
+                labelExtractor={i => `${i.name} ${i.nameTelugu ? `(${i.nameTelugu})` : ''} (${i.quantity} ${i.uom} avail)`}
+                valueExtractor={i => i._id}
+              />
+            </div>
+            <div>
+              <label style={labelStyle}>Date Issued *</label>
               <input style={inputStyle} type="date" required value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} />
             </div>
             <div>
-              <label style={labelStyle}>Meal Type</label>
-              <select style={selectStyle} required value={form.mealType} onChange={e => setForm({ ...form, mealType: e.target.value })}>
-                {MEAL_TYPES.map(m => <option key={m} value={m}>{m}</option>)}
-              </select>
+              <label style={labelStyle}>Quantity Used / Consumed *</label>
+              <input style={inputStyle} type="number" step="0.01" min="0" placeholder="e.g. 5" required value={form.quantityUsed} onChange={e => setForm({ ...form, quantityUsed: e.target.value })} />
             </div>
             <div>
-              <label style={labelStyle}>Items Served (Dishes)</label>
-              <input style={inputStyle} required placeholder="e.g. IDLEY, MANGO PAPPU" value={form.itemsNames} onChange={e => setForm({ ...form, itemsNames: e.target.value })} />
+              <label style={labelStyle}>Quantity Damaged / Spoilage</label>
+              <input style={inputStyle} type="number" step="0.01" min="0" placeholder="e.g. 1.5" value={form.quantityDamaged} onChange={e => setForm({ ...form, quantityDamaged: e.target.value })} />
             </div>
             <div>
-              <label style={labelStyle}>Leftover Food</label>
-              <input style={inputStyle} placeholder="e.g. 50 items, 2Kg, None" value={form.foodLeftOver} onChange={e => setForm({ ...form, foodLeftOver: e.target.value })} />
+              <label style={labelStyle}>Damaged Reason {Number(form.quantityDamaged) > 0 ? '*' : ''}</label>
+              <input style={inputStyle} placeholder="e.g. Rotten, bugs" required={Number(form.quantityDamaged) > 0} value={form.damagedReason} onChange={e => setForm({ ...form, damagedReason: e.target.value })} />
             </div>
             <div>
-              <label style={labelStyle}>Feedback</label>
-              <select style={selectStyle} value={form.feedback} onChange={e => setForm({ ...form, feedback: e.target.value })}>
-                <option value="GOOD">GOOD</option>
-                <option value="AVERAGE">AVERAGE</option>
-                <option value="POOR">POOR</option>
-              </select>
-            </div>
-          </div>
-
-          <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--accent)', marginBottom: 10, marginTop: 10 }}>Attendance Breakdown (Pax)</div>
-          <div className="form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 14, marginBottom: 16 }}>
-            <div>
-              <label style={labelStyle}>Boys Hostel</label>
-              <input style={inputStyle} type="number" min="0" placeholder="0" value={form.boysHostel} onChange={e => setForm({ ...form, boysHostel: e.target.value })} />
+              <label style={labelStyle}>Issued To (Cook)</label>
+              <input style={inputStyle} placeholder="e.g. Master Chef" value={form.issuedTo} onChange={e => setForm({ ...form, issuedTo: e.target.value })} />
             </div>
             <div>
-              <label style={labelStyle}>Girls Hostel</label>
-              <input style={inputStyle} type="number" min="0" placeholder="0" value={form.girlsHostel} onChange={e => setForm({ ...form, girlsHostel: e.target.value })} />
+              <label style={labelStyle}>Issued By</label>
+              <input style={inputStyle} placeholder="e.g. Mess Incharge" value={form.issuedBy} onChange={e => setForm({ ...form, issuedBy: e.target.value })} />
             </div>
             <div>
-              <label style={labelStyle}>Externals</label>
-              <input style={inputStyle} type="number" min="0" placeholder="0" value={form.externals} onChange={e => setForm({ ...form, externals: e.target.value })} />
-            </div>
-            <div>
-              <label style={labelStyle}>Trainers</label>
-              <input style={inputStyle} type="number" min="0" placeholder="0" value={form.trainers} onChange={e => setForm({ ...form, trainers: e.target.value })} />
-            </div>
-            <div>
-              <label style={labelStyle}>Guests/Faculty</label>
-              <input style={inputStyle} type="number" min="0" placeholder="0" value={form.guestsFaculty} onChange={e => setForm({ ...form, guestsFaculty: e.target.value })} />
-            </div>
-            <div>
-              <label style={labelStyle}>Staff & Wardens</label>
-              <input style={inputStyle} type="number" min="0" placeholder="0" value={form.staffWardens} onChange={e => setForm({ ...form, staffWardens: e.target.value })} />
-            </div>
-            <div>
-              <label style={labelStyle}>Others</label>
-              <input style={inputStyle} type="number" min="0" placeholder="0" value={form.others} onChange={e => setForm({ ...form, others: e.target.value })} />
+              <label style={labelStyle}>Purpose of Cooking</label>
+              <input style={inputStyle} placeholder="e.g. Dinner Curry, Sambar" value={form.purpose} onChange={e => setForm({ ...form, purpose: e.target.value })} />
             </div>
           </div>
 
           <button type="submit" disabled={submitting} style={btnPrimary}>
-            {submitting ? 'Saving...' : '💾 Log Meal Execution'}
+            {submitting ? 'Recording...' : '💾 Save Log Entry'}
           </button>
         </form>
       )}
 
-      {/* Table */}
+      {/* Historical Table */}
       {loading ? (
-        <div style={{ textAlign: 'center', padding: 30, color: 'var(--text3)' }}>Loading served logs...</div>
-      ) : logs.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: 30, color: 'var(--text3)' }}>No meals logged yet.</div>
+        <div style={{ textAlign: 'center', padding: 30, color: 'var(--text3)' }}>Loading logs...</div>
+      ) : filteredLogs.length === 0 ? (
+        <div style={{ textAlign: 'center', padding: 30, color: 'var(--text3)' }}>No logs match your search.</div>
       ) : (
         <div style={{ ...cardStyle, padding: 0, overflow: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                {['Date', 'Meal Type', 'Dishes Served', 'Leftover', 'Feedback', 'Boys', 'Girls', 'Staff/Others', 'Total Headcount', can('delete') ? 'Actions' : ''].filter(Boolean).map((h, i) => (
+                {['Date', 'Vegetable Item', 'Qty Used', 'Qty Damaged', 'Damaged Reason', 'Remaining Stock', 'Issued To', 'Issued By', 'Purpose', can('delete') ? 'Actions' : ''].filter(Boolean).map((h, i) => (
                   <th key={i} style={{ padding: '12px 14px', textAlign: 'left', fontSize: 10, fontWeight: 700, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '0.8px', background: 'var(--accent-subtle)' }}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {logs.map(log => {
-                const staffAndOthers = (log.externals || 0) + (log.trainers || 0) + (log.guestsFaculty || 0) + (log.staffWardens || 0) + (log.others || 0);
+              {filteredLogs.map(log => {
+                const itemDoc = log.item;
+                const teluguName = itemDoc?.nameTelugu || log.nameTelugu || '';
+                const uomLabel = log.uom || itemDoc?.uom || 'Kg';
+                const remainingQty = itemDoc ? itemDoc.quantity : '—';
+                const threshold = itemDoc ? (itemDoc.threshold || 5) : 5;
+                const isLowStock = itemDoc && remainingQty <= threshold;
+                const isOutOfStock = itemDoc && remainingQty <= 0;
+                
                 return (
                   <tr key={log._id} style={{ borderBottom: '1px solid var(--border)' }}>
-                    <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>{new Date(log.date).toLocaleDateString('en-IN')}</td>
-                    <td style={{ padding: '12px 14px' }}>
-                      <span style={{ background: 'var(--accent-subtle)', color: 'var(--accent)', padding: '2px 8px', borderRadius: 12, fontSize: 10, fontWeight: 700, border: '1px solid var(--border)' }}>
-                        {log.mealType}
-                      </span>
+                    <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
+                      {new Date(log.date || log.createdAt).toLocaleDateString('en-IN')}
                     </td>
-                    <td style={{ padding: '12px 14px', fontWeight: 600, color: 'var(--text)' }}>{log.itemsNames}</td>
-                    <td style={{ padding: '12px 14px' }}>{log.foodLeftOver || '—'}</td>
-                    <td style={{ padding: '12px 14px' }}>
-                      <span style={{
-                        color: log.feedback === 'GOOD' ? 'var(--success)' : log.feedback === 'AVERAGE' ? 'var(--warning, #f5a623)' : '#f04040',
-                        fontWeight: 700,
-                        fontSize: 11
-                      }}>
-                        {log.feedback || 'GOOD'}
-                      </span>
+                    <td style={{ padding: '12px 14px', fontWeight: 600, color: 'var(--text)' }}>
+                      {log.itemName} {teluguName ? `(${teluguName})` : ''}
                     </td>
-                    <td style={{ padding: '12px 14px' }}>{log.boysHostel || 0}</td>
-                    <td style={{ padding: '12px 14px' }}>{log.girlsHostel || 0}</td>
-                    <td style={{ padding: '12px 14px' }}>{staffAndOthers}</td>
-                    <td style={{ padding: '12px 14px', fontWeight: 800, color: 'var(--text)' }}>{log.total || (log.boysHostel + log.girlsHostel + staffAndOthers)}</td>
+                    <td style={{ padding: '12px 14px', color: 'var(--success)', fontWeight: 700 }}>
+                      {log.quantityUsed} {uomLabel}
+                    </td>
+                    <td style={{ padding: '12px 14px', color: log.quantityDamaged > 0 ? '#f04040' : 'var(--text3)', fontWeight: 700 }}>
+                      {log.quantityDamaged > 0 ? `${log.quantityDamaged} ${uomLabel}` : '0'}
+                    </td>
+                    <td style={{ padding: '12px 14px', fontStyle: 'italic', color: 'var(--text3)' }}>
+                      {log.damagedReason || '—'}
+                    </td>
+                    <td style={{ 
+                      padding: '12px 14px', 
+                      fontWeight: 700, 
+                      color: isOutOfStock ? '#f04040' : isLowStock ? 'var(--warning, #f5a623)' : 'var(--text2)' 
+                    }}>
+                      {isOutOfStock ? '🔴 ' : isLowStock ? '⚠️ ' : ''}
+                      {remainingQty} {uomLabel}
+                    </td>
+                    <td style={{ padding: '12px 14px' }}>{log.issuedTo || '—'}</td>
+                    <td style={{ padding: '12px 14px' }}>{log.issuedBy || '—'}</td>
+                    <td style={{ padding: '12px 14px', fontSize: 11 }}>{log.purpose || '—'}</td>
                     {can('delete') && (
                       <td style={{ padding: '12px 14px' }}>
                         <button style={btnDanger} onClick={() => handleDelete(log._id)}>🗑️</button>
@@ -1625,7 +1405,6 @@ function ServedMealsTab() {
   );
 }
 
-// ═════════════════════════════════════════════════════════════════════════════
 // 7. DAILY GROCERIES SUPPLIES TAB
 // ═════════════════════════════════════════════════════════════════════════════
 function DailyGroceriesSuppliesTab() {
@@ -1925,15 +1704,14 @@ export default function MessPage() {
   const allTabs = [
     { id: 'stock', label: 'Stock Catalog', emoji: '📦' },
     { id: 'purchases', label: 'Purchases', emoji: '💰' },
-    { id: 'consumption', label: 'Consumption', emoji: '📋' },
+    { id: 'vegetable-logs', label: 'Veg Vegetables Consume', emoji: '🥦' },
     { id: 'menu', label: 'Weekly Menu', emoji: '🗓️' },
-    { id: 'served-logs', label: 'Served Meals Log', emoji: '🍽️' },
     { id: 'forecast', label: 'AI Forecast', emoji: '🤖' },
     { id: 'groceries-supplies', label: 'Daily Groceries Supplies', emoji: '🥬' },
   ];
 
   const tabs = user?.role === 'mess_staff'
-    ? allTabs.filter(t => ['stock', 'served-logs', 'groceries-supplies'].includes(t.id))
+    ? allTabs.filter(t => ['stock', 'vegetable-logs', 'groceries-supplies'].includes(t.id))
     : allTabs;
 
   return (
@@ -1954,7 +1732,7 @@ export default function MessPage() {
               Hostel Mess Management
             </h1>
             <p style={{ fontSize: 12, color: 'var(--text3)', margin: '4px 0 0', letterSpacing: '0.3px' }}>
-              Kitchen stock, daily consumption, menu planning & AI-powered demand forecasting
+              Kitchen stock, daily groceries supplies, menu planning & AI-powered demand forecasting
             </p>
           </div>
         </div>
@@ -1990,9 +1768,8 @@ export default function MessPage() {
       {/* Tab Content */}
       {activeTab === 'stock' && <StockCatalogTab key={`stock-${refreshTrigger}`} />}
       {activeTab === 'purchases' && user?.role !== 'mess_staff' && <PurchasesTab key={`purchases-${refreshTrigger}`} />}
-      {activeTab === 'consumption' && user?.role !== 'mess_staff' && <ConsumptionLoggerTab key={`consumption-${refreshTrigger}`} />}
+      {activeTab === 'vegetable-logs' && <VegetableLogsTab key={`veg-${refreshTrigger}`} />}
       {activeTab === 'menu' && user?.role !== 'mess_staff' && <WeeklyMenuTab key={`menu-${refreshTrigger}`} />}
-      {activeTab === 'served-logs' && <ServedMealsTab key={`served-${refreshTrigger}`} />}
       {activeTab === 'forecast' && user?.role !== 'mess_staff' && <AIForecastTab key={`forecast-${refreshTrigger}`} />}
       {activeTab === 'groceries-supplies' && <DailyGroceriesSuppliesTab key={`groceries-${refreshTrigger}`} />}
 
