@@ -23,12 +23,19 @@ router.post('/vision', protect, authorize('admin', 'staff'), async (req, res) =>
         res.status(200).json(data);
     } catch (err) {
         console.error("Vision Route Error:", err);
-        res.status(500).json({ error: "Failed to parse receipt text." });
+        res.status(500).json({ error: err.message || "Failed to parse receipt text." });
     }
 });
 
+let _forecastCache = null;
+let _forecastCacheExpiry = 0;
+const FORECAST_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+
 // GET: Financial Forecast Agent
 router.get('/forecast', protect, async (req, res) => {
+    if (_forecastCache && Date.now() < _forecastCacheExpiry) {
+        return res.status(200).json({ forecast: _forecastCache });
+    }
     try {
         // Fetch up to 50 recent distributions for calculation
         const recentDistributions = await Distribution.find()
@@ -45,6 +52,10 @@ router.get('/forecast', protect, async (req, res) => {
         }));
 
         const forecast = await generateFinancialForecast(condensed);
+        if (forecast) {
+            _forecastCache = forecast;
+            _forecastCacheExpiry = Date.now() + FORECAST_CACHE_TTL_MS;
+        }
         res.status(200).json({ forecast });
     } catch (err) {
         console.error("Forecast Route Error:", err);

@@ -133,18 +133,50 @@ Output ONLY a valid JSON object (no markdown, no backticks) with this exact stru
  * Reads a receipt image and extracts item details via Gemini Vision.
  */
 async function parseInvoiceVision(base64Image, mimeType) {
+  if (!process.env.GEMINI_API_KEY) {
+    throw new Error('GEMINI_API_KEY is not configured in the backend environment (.env). Please set it to enable receipt scanning.');
+  }
+
+  const categories = [
+    'Stationary', 'Electrical', 'NETWORK', 'CONSTRUCTION', 'GENERAL MAINTENANCE',
+    'PLUMBING', 'LAB PURCHESE', 'PAINTER', 'PAINT', 'SANITARY',
+    'CARPENTER', 'LAB PURCHASING', 'TRANSPORTATION', 'Electronics',
+    'Civil WORK', 'SPORTS ITEMS', 'SPORTS MAINTENANCE', 'FURNITURE',
+    'MEDICINES', 'LIBRARY', 'EXAM CELL', 'CANTEEN', 'UPS', 'SOLAR',
+    'AMC', 'FIRST AID', 'CC WORK', 'MAJOR INSTALLATIONS', 'PERIODICAL MAINTENANCE',
+    'TEMPLE WORK', 'OTHER'
+  ];
+
+  const uomOptions = ['Nos', 'Kg', 'Litres', 'Metres', 'Box', 'Set', 'Pair', 'Roll', 'Packet', 'Bundle'];
+
   const systemPrompt = `You are Nirvahana, checking an invoice.
-Extract the primary line item from the provided bill/invoice.
+Extract all line items from the provided bill/invoice image.
+Analyze the image carefully to find all items, their quantities, unit prices, and brands.
+Also extract general invoice metadata like the bill number, vendor/shop name, and purchase date.
+
+For each item, try to map its description to one of the following category segments (choose the best match from this list, or default to "OTHER" if none fit):
+Category Segments: ${JSON.stringify(categories)}
+
+For each item, try to map its unit of measurement to one of the following options (choose the best match from this list, or default to "Nos" if none fit):
+UOM Options: ${JSON.stringify(uomOptions)}
+
 Return perfectly pure JSON with NO markdown tags.
 
 JSON schema:
 {
-  "itemName": "String (the main product)",
-  "company": "String (brand of product, or empty)",
-  "billNo": "String (invoice/receipt number)",
-  "quantityPurchased": Number,
-  "unitPrice": Number,
-  "shopName": "String (Name of the store/vendor)"
+  "billNo": "String (invoice/receipt number, or empty if not found)",
+  "shopName": "String (Name of the store/vendor, or empty if not found)",
+  "dateOfPurchase": "String (YYYY-MM-DD format, date of purchase/invoice, or empty if not found)",
+  "items": [
+    {
+      "itemName": "String (name of the product)",
+      "company": "String (brand/manufacturer of the product, or empty if not found)",
+      "quantityPurchased": Number (quantity of the item, default to 1 if not specified),
+      "unitPrice": Number (price per unit, default to 0 if not specified),
+      "segment": "String (the category segment matched from the Category Segments list)",
+      "uom": "String (the UOM option matched from the UOM Options list)"
+    }
+  ]
 }`;
 
   const imagePart = { inlineData: { data: base64Image, mimeType } };

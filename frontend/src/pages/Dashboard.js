@@ -100,24 +100,45 @@ export default function Dashboard() {
   const [selectedDepartment, setSelectedDepartment] = useState(null);
 
   useEffect(() => {
-    Promise.all([
-      dashboardAPI.getStats(), 
-      itemsAPI.getAll({ limit: 200 }), // fetch up to 200 items for dashboard table
-      agentsAPI.getForecast().catch(() => ({ data: { forecast: "Forecast currently unavailable." } })),
-      messAPI.getItems().catch(() => ({ data: [] })),
-      messAPI.getMenu().catch(() => ({ data: [] }))
-    ])
-      .then(([s, i, f, mi, mm]) => { 
-        setStats(s.data); 
-        // Handle both old (array) and new paginated response shape
-        const itemData = i.data;
-        setAllItems(Array.isArray(itemData) ? itemData : (itemData.items || [])); 
-        setForecast(f?.data?.forecast);
-        setMessItems(Array.isArray(mi.data) ? mi.data : []);
-        setMessMenu(Array.isArray(mm.data) ? mm.data : []);
+    // 1. Fetch critical stats first and set loading = false instantly
+    dashboardAPI.getStats()
+      .then(res => {
+        setStats(res.data);
+        setLoading(false);
       })
-      .catch(console.error)
-      .finally(() => setLoading(false));
+      .catch(err => {
+        console.error("Failed to load dashboard stats", err);
+        setLoading(false);
+      });
+
+    // 2. Fetch other resources incrementally (non-blocking)
+    itemsAPI.getAll({ limit: 200 })
+      .then(res => {
+        const itemData = res.data;
+        setAllItems(Array.isArray(itemData) ? itemData : (itemData.items || []));
+      })
+      .catch(console.error);
+
+    agentsAPI.getForecast()
+      .then(res => {
+        setForecast(res.data?.forecast);
+      })
+      .catch(err => {
+        console.error("Failed to load forecast", err);
+        setForecast("Forecast currently unavailable.");
+      });
+
+    messAPI.getItems()
+      .then(res => {
+        setMessItems(Array.isArray(res.data) ? res.data : []);
+      })
+      .catch(console.error);
+
+    messAPI.getMenu()
+      .then(res => {
+        setMessMenu(Array.isArray(res.data) ? res.data : []);
+      })
+      .catch(console.error);
   }, []);
 
   const filteredItems = useMemo(() => {
@@ -219,7 +240,7 @@ export default function Dashboard() {
       <div className="page-header">
         <div>
           <h1 className="page-title">📊 Dashboard</h1>
-          <p className="page-subtitle">Inventory overview — {allItems.length} items tracked</p>
+          <p className="page-subtitle">Inventory overview — {stats ? stats.totalItems : 0} items tracked</p>
         </div>
       </div>
 

@@ -17,114 +17,244 @@ router.get('/stats', protect, async (req, res) => {
     return res.json(_statsCache);
   }
   try {
-    const [items, distributions, departments] = await Promise.all([
-      Item.find(),
-      Distribution.find().populate('item', 'itemName segment unitPrice'),
-      Department.find()
+    // 1. Run count and summary aggregation queries in parallel
+    const [
+      totalItems,
+      totalPurchasedRes,
+      totalDistributedRes,
+      totalValueRes,
+      outOfStockItems,
+      lowStockItems,
+      categoryBreakdown,
+      topItemsByCost,
+      monthlyTrendDesc,
+      deptDistStats,
+      recentDistributions,
+      departments
+    ] = await Promise.all([
+      // Total count of items
+      Item.countDocuments(),
+
+      // Total quantity purchased
+      Item.aggregate([
+        { $group: { _id: null, total: { $sum: { $ifNull: ["$quantityPurchased", 0] } } } }
+      ]),
+
+      // Total quantity distributed
+      Distribution.aggregate([
+        { $group: { _id: null, total: { $sum: "$quantityDistributed" } } }
+      ]),
+
+      // Total value
+      Item.aggregate([
+        { $group: { _id: null, total: { $sum: { $ifNull: ["$totalCost", 0] } } } }
+      ]),
+
+      // Out of stock items (remaining <= 0 and purchased > 0)
+      Item.countDocuments({
+        quantityPurchased: { $gt: 0 },
+        $or: [
+          { quantityRemaining: { $lte: 0 } },
+          { quantityRemaining: { $exists: false } }
+        ]
+      }),
+
+      // Low stock items (0 < remaining <= lowStockThreshold or 5)
+      Item.countDocuments({
+        quantityPurchased: { $gt: 0 },
+        quantityRemaining: { $gt: 0 },
+        $expr: {
+          $lte: [
+            "$quantityRemaining",
+            { $ifNull: ["$lowStockThreshold", 5] }
+          ]
+        }
+      }),
+
+      // Category breakdown
+      Item.aggregate([
+        {
+          $project: {
+            segment: { $ifNull: ["$segment", "OTHER"] },
+            quantityPurchased: { $ifNull: ["$quantityPurchased", 0] },
+            quantityRemaining: { $ifNull: ["$quantityRemaining", "$quantityPurchased"] },
+            totalCost: { $ifNull: ["$totalCost", 0] }
+          }
+        },
+        {
+          $project: {
+            segment: 1,
+            quantityPurchased: 1,
+            quantityRemaining: 1,
+            totalCost: 1,
+            distributed: { $subtract: ["$quantityPurchased", "$quantityRemaining"] }
+          }
+        },
+        {
+          $group: {
+            _id: "$segment",
+            category: { $first: "$segment" },
+            purchased: { $sum: "$quantityPurchased" },
+            distributed: { $sum: "$distributed" },
+            remaining: { $sum: "$quantityRemaining" },
+            totalCost: { $sum: "$totalCost" },
+            itemCount: { $sum: 1 }
+          }
+        },
+        { $sort: { totalCost: -1 } }
+      ]),
+
+      // Top items by cost
+      Item.aggregate([
+        {
+          $group: {
+            _id: { segment: { $ifNull: ["$segment", "OTHER"] }, itemName: "$itemName" },
+            itemName: { $first: "$itemName" },
+            segment: { $first: { $ifNull: ["$segment", "OTHER"] } },
+            totalCost: { $sum: { $ifNull: ["$totalCost", 0] } },
+            qty: { $sum: { $ifNull: ["$quantityPurchased", 0] } }
+          }
+        },
+        { $match: { totalCost: { $gt: 0 } } },
+        { $sort: { totalCost: -1 } },
+        { $limit: 25 }
+      ]),
+
+      // Monthly purchase trend (last 12 months)
+      Item.aggregate([
+        { $match: { dateOfPurchase: { $ne: null } } },
+        {
+          $group: {
+            _id: {
+              year: { $year: "$dateOfPurchase" },
+              month: { $month: "$dateOfPurchase" }
+            },
+            totalCost: { $sum: { $ifNull: ["$totalCost", 0] } },
+            qty: { $sum: { $ifNull: ["$quantityPurchased", 0] } },
+            count: { $sum: 1 }
+          }
+        },
+        {
+          $project: {
+            _id: 0,
+            month: {
+              $concat: [
+                { $toString: "$_id.year" },
+                "-",
+                {
+                  $cond: {
+                    if: { $lt: ["$_id.month", 10] },
+                    then: { $concat: ["0", { $toString: "$_id.month" }] },
+                    else: { $toString: "$_id.month" }
+                  }
+                }
+              ]
+            },
+            totalCost: 1,
+            qty: 1,
+            count: 1
+          }
+        },
+        { $sort: { month: -1 } },
+        { $limit: 12 }
+      ]),
+
+      // Department breakdown distribution stats
+      Distribution.aggregate([
+        {
+          $lookup: {
+            from: "items",
+            localField: "item",
+            foreignField: "_id",
+            as: "itemDoc"
+          }
+        },
+        { $unwind: { path: "$itemDoc", preserveNullAndEmptyArrays: true } },
+        {
+          $group: {
+            _id: {
+              dept: { $ifNull: ["$distributedToDepartment", "Unknown"] },
+              itemName: { $ifNull: ["$itemDoc.itemName", null] }
+            },
+            qty: { $sum: "$quantityDistributed" },
+            cost: { $sum: { $multiply: ["$quantityDistributed", { $ifNull: ["$itemDoc.unitPrice", 0] }] } },
+            count: { $sum: 1 }
+          }
+        },
+        {
+          $group: {
+            _id: "$_id.dept",
+            quantityDistributed: { $sum: "$qty" },
+            itemsCount: { $sum: "$count" },
+            estimatedValue: { $sum: "$cost" },
+            topItems: {
+              $push: {
+                name: "$_id.itemName",
+                qty: "$qty",
+                cost: "$cost"
+              }
+            }
+          }
+        }
+      ]),
+
+      // Recent distributions
+      Distribution.find()
+        .populate('item', 'itemName segment')
+        .sort('-createdAt')
+        .limit(8)
+        .lean(),
+
+      // Departments list for budgets
+      Department.find().lean()
     ]);
 
-    // ── Per-item stock ─────────────────────────────────────────────
-    const distMap = {};
-    distributions.forEach(d => {
-      const id = d.item?._id?.toString();
-      if (id) distMap[id] = (distMap[id] || 0) + d.quantityDistributed;
-    });
+    // 2. Parse summary totals
+    const totalPurchased = totalPurchasedRes[0]?.total || 0;
+    const totalDistributed = totalDistributedRes[0]?.total || 0;
+    const totalValue = totalValueRes[0]?.total || 0;
 
-    const itemsWithStock = items.map(item => {
-      const distributed = distMap[item._id.toString()] || 0;
-      const remaining   = item.quantityPurchased - distributed;
-      return { ...item.toObject(), distributed, remaining };
-    });
+    // Reverse monthly trend to sort ascending
+    const monthlyTrend = monthlyTrendDesc.reverse();
 
-    // ── Summary counts ─────────────────────────────────────────────
-    const totalItems       = items.length;
-    const totalPurchased   = items.reduce((s, i) => s + (i.quantityPurchased || 0), 0);
-    const totalDistributed = distributions.reduce((s, d) => s + d.quantityDistributed, 0);
-    const totalValue       = items.reduce((s, i) => s + (i.totalCost || 0), 0);
-    const outOfStockItems  = itemsWithStock.filter(i => i.remaining <= 0 && i.quantityPurchased > 0).length;
-    const lowStockItems    = itemsWithStock.filter(i => i.remaining > 0 && i.remaining <= 5).length;
-
-    // ── Category / Segment breakdown ───────────────────────────────
-    const segMap = {};
-    itemsWithStock.forEach(item => {
-      const seg = item.segment || 'OTHER';
-      if (!segMap[seg]) segMap[seg] = { category: seg, purchased: 0, distributed: 0, remaining: 0, totalCost: 0, itemCount: 0 };
-      segMap[seg].purchased   += item.quantityPurchased || 0;
-      segMap[seg].distributed += item.distributed       || 0;
-      segMap[seg].remaining   += item.remaining         || 0;
-      segMap[seg].totalCost   += item.totalCost         || 0;
-      segMap[seg].itemCount   += 1;
-    });
-    const categoryBreakdown = Object.values(segMap).sort((a, b) => b.totalCost - a.totalCost);
-
-    // ── Purchase amount per item (top 20 by cost) ──────────────────
-    const itemCostMap = {};
-    items.forEach(item => {
-      const key = `${item.segment}||${item.itemName}`;
-      if (!itemCostMap[key]) itemCostMap[key] = { itemName: item.itemName, segment: item.segment || 'OTHER', totalCost: 0, qty: 0 };
-      itemCostMap[key].totalCost += item.totalCost || 0;
-      itemCostMap[key].qty       += item.quantityPurchased || 0;
-    });
-    const topItemsByCost = Object.values(itemCostMap)
-      .filter(i => i.totalCost > 0)
-      .sort((a, b) => b.totalCost - a.totalCost)
-      .slice(0, 25);
-
-    // ── Monthly purchase trend (last 12 months) ────────────────────
-    const monthlyMap = {};
-    items.forEach(item => {
-      if (!item.dateOfPurchase) return;
-      const d = new Date(item.dateOfPurchase);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      if (!monthlyMap[key]) monthlyMap[key] = { month: key, totalCost: 0, qty: 0, count: 0 };
-      monthlyMap[key].totalCost += item.totalCost || 0;
-      monthlyMap[key].qty       += item.quantityPurchased || 0;
-      monthlyMap[key].count     += 1;
-    });
-    const monthlyTrend = Object.values(monthlyMap).sort((a, b) => a.month.localeCompare(b.month)).slice(-12);
-
-    // ── Department breakdown ───────────────────────────────────────
+    // 3. Process department budgets & breakdown
     const deptMap = {};
     departments.forEach(dep => {
-      deptMap[dep.name] = { 
-        department: dep.name, 
-        quantityDistributed: 0, 
-        itemsCount: 0, 
-        estimatedValue: 0, 
+      deptMap[dep.name] = {
+        department: dep.name,
+        quantityDistributed: 0,
+        itemsCount: 0,
+        estimatedValue: 0,
         budget: dep.budget || 0,
-        itemsConsumed: {} 
+        topItems: []
       };
     });
 
-    distributions.forEach(d => {
-      const dept = d.distributedToDepartment || 'Unknown';
-      if (!deptMap[dept]) deptMap[dept] = { department: dept, quantityDistributed: 0, itemsCount: 0, estimatedValue: 0, budget: 0, itemsConsumed: {} };
-      deptMap[dept].quantityDistributed += d.quantityDistributed || 0;
-      deptMap[dept].itemsCount += 1;
-      
-      const itemUnitPrice = (d.item && d.item.unitPrice) ? d.item.unitPrice : 0;
-      deptMap[dept].estimatedValue += ((d.quantityDistributed || 0) * itemUnitPrice);
+    deptDistStats.forEach(stat => {
+      const deptName = stat._id;
+      const topItems = (stat.topItems || [])
+        .filter(t => t.name !== null)
+        .sort((a, b) => b.qty - a.qty);
 
-      if (d.item && d.item.itemName) {
-        const itemName = d.item.itemName;
-        if (!deptMap[dept].itemsConsumed[itemName]) {
-           deptMap[dept].itemsConsumed[itemName] = { name: itemName, qty: 0, cost: 0 };
-        }
-        deptMap[dept].itemsConsumed[itemName].qty += d.quantityDistributed || 0;
-        deptMap[dept].itemsConsumed[itemName].cost += ((d.quantityDistributed || 0) * itemUnitPrice);
+      if (deptMap[deptName]) {
+        deptMap[deptName].quantityDistributed = stat.quantityDistributed;
+        deptMap[deptName].itemsCount = stat.itemsCount;
+        deptMap[deptName].estimatedValue = stat.estimatedValue;
+        deptMap[deptName].topItems = topItems;
+      } else {
+        deptMap[deptName] = {
+          department: deptName,
+          quantityDistributed: stat.quantityDistributed,
+          itemsCount: stat.itemsCount,
+          estimatedValue: stat.estimatedValue,
+          budget: 0,
+          topItems: topItems
+        };
       }
     });
 
-    const departmentBreakdown = Object.values(deptMap).map(dept => {
-      dept.topItems = Object.values(dept.itemsConsumed).sort((a,b) => b.qty - a.qty);
-      delete dept.itemsConsumed;
-      return dept;
-    }).sort((a, b) => b.quantityDistributed - a.quantityDistributed);
-
-    // ── Recent distributions ───────────────────────────────────────
-    const recentDistributions = await Distribution.find()
-      .populate('item', 'itemName segment')
-      .sort('-createdAt').limit(8);
+    const departmentBreakdown = Object.values(deptMap)
+      .sort((a, b) => b.quantityDistributed - a.quantityDistributed);
 
     const payload = {
       totalItems, totalPurchased, totalDistributed,
@@ -133,6 +263,7 @@ router.get('/stats', protect, async (req, res) => {
       departmentBreakdown,
       recentDistributions
     };
+
     // Cache the result
     _statsCache = payload;
     _statsCacheExpiry = Date.now() + CACHE_TTL_MS;

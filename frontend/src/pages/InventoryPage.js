@@ -54,6 +54,8 @@ export default function InventoryPage() {
   const [visionLoading, setVisionLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [scannedItems, setScannedItems] = useState(null);
+  const [scannedInvoiceMeta, setScannedInvoiceMeta] = useState({ billNo: '', shopName: '', dateOfPurchase: '' });
 
   const [suggestions, setSuggestions] = useState({
     itemNames: [], vendors: [], particulars: [], departments: []
@@ -112,9 +114,18 @@ export default function InventoryPage() {
     }
   }, [items]);
 
-  const openAdd = () => { setEditItem(null); setForm(emptyForm); setError(''); setShowAddModal(true); };
+  const openAdd = () => {
+    setEditItem(null);
+    setForm(emptyForm);
+    setScannedItems(null);
+    setScannedInvoiceMeta({ billNo: '', shopName: '', dateOfPurchase: '' });
+    setError('');
+    setShowAddModal(true);
+  };
   const openEdit = (item) => {
     setEditItem(item);
+    setScannedItems(null);
+    setScannedInvoiceMeta({ billNo: '', shopName: '', dateOfPurchase: '' });
     setForm({
       segment: item.segment || '',
       itemName: item.itemName,
@@ -241,6 +252,108 @@ export default function InventoryPage() {
     });
   };
 
+  const handleScannedItemChange = (tempId, field, value) => {
+    setScannedItems(prev => {
+      return prev.map(item => {
+        if (item.tempId !== tempId) return item;
+        
+        const updated = { ...item, [field]: value };
+        
+        // Auto calculations for totalCost/unitPrice when qty/price changes
+        if (field === 'quantityPurchased' || field === 'unitPrice') {
+          const qty = parseFloat(field === 'quantityPurchased' ? value : item.quantityPurchased) || 0;
+          const price = parseFloat(field === 'unitPrice' ? value : item.unitPrice) || 0;
+          updated.totalCost = parseFloat((qty * price).toFixed(2));
+        } else if (field === 'totalCost') {
+          const qty = parseFloat(item.quantityPurchased) || 0;
+          const cost = parseFloat(value) || 0;
+          if (qty > 0) {
+            updated.unitPrice = parseFloat((cost / qty).toFixed(2));
+          }
+        }
+        
+        return updated;
+      });
+    });
+  };
+
+  const handleRemoveScannedItem = (tempId) => {
+    setScannedItems(prev => prev.filter(item => item.tempId !== tempId));
+  };
+
+  const handleAddScannedItemRow = () => {
+    setScannedItems(prev => [
+      ...(prev || []),
+      {
+        tempId: `scanned-manual-${Date.now()}`,
+        segment: '',
+        itemName: '',
+        company: '',
+        quantityPurchased: 1,
+        uom: 'Nos',
+        unitPrice: 0,
+        totalCost: 0,
+        particulars: 'COLLEGE PURPOSE',
+        lowStockThreshold: 5
+      }
+    ]);
+  };
+
+  const handleSaveScannedItems = async (e) => {
+    e.preventDefault();
+    if (!scannedItems || scannedItems.length === 0) {
+      setError('Please scan a bill or add at least one item.');
+      return;
+    }
+
+    // Front-end validation
+    for (let i = 0; i < scannedItems.length; i++) {
+      const item = scannedItems[i];
+      if (!item.itemName.trim()) {
+        setError(`Row ${i + 1}: Item Name is required.`);
+        return;
+      }
+      if (!item.segment) {
+        setError(`Row ${i + 1}: Segment (Category) is required.`);
+        return;
+      }
+      if (Number(item.quantityPurchased) <= 0) {
+        setError(`Row ${i + 1}: Quantity must be greater than 0.`);
+        return;
+      }
+    }
+
+    setSaving(true);
+    setError('');
+    try {
+      const itemsToImport = scannedItems.map(item => ({
+        segment: item.segment,
+        itemName: item.itemName.trim(),
+        dateOfPurchase: scannedInvoiceMeta.dateOfPurchase,
+        company: item.company.trim(),
+        billNo: scannedInvoiceMeta.billNo.trim(),
+        uom: item.uom,
+        quantityPurchased: Number(item.quantityPurchased),
+        unitPrice: Number(item.unitPrice),
+        totalCost: Number(item.totalCost),
+        shopName: scannedInvoiceMeta.shopName.trim(),
+        particulars: item.particulars.trim(),
+        lowStockThreshold: Number(item.lowStockThreshold || 5)
+      }));
+
+      await itemsAPI.bulkImport(itemsToImport);
+      setShowAddModal(false);
+      setScannedItems(null);
+      fetchItems();
+      setSuccess(`✅ Successfully imported ${itemsToImport.length} items!`);
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      setError(err.response?.data?.error || err.response?.data?.message || err.message || 'Failed to save scanned items.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleVisionUpload = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -256,20 +369,39 @@ export default function InventoryPage() {
 
           const { data } = await agentsAPI.vision(base64Image, mimeType);
 
-          setForm(prev => ({
-            ...prev,
-            itemName: data.itemName || prev.itemName,
-            company: data.company || prev.company,
-            billNo: data.billNo || prev.billNo,
-            quantityPurchased: data.quantityPurchased || prev.quantityPurchased,
-            unitPrice: data.unitPrice || prev.unitPrice,
-            shopName: data.shopName || prev.shopName
-          }));
+          const itemsList = Array.isArray(data.items) ? data.items : (data.itemName ? [data] : []);
+          if (itemsList.length === 0) {
+            throw new Error('No items could be extracted from this invoice.');
+          }
+
+          const parsedItems = itemsList.map((item, idx) => {
+            const qty = parseFloat(item.quantityPurchased) || 1;
+            const price = parseFloat(item.unitPrice) || 0;
+            return {
+              tempId: `scanned-${idx}-${Date.now()}`,
+              segment: item.segment || 'OTHER',
+              itemName: item.itemName || '',
+              company: item.company || '',
+              quantityPurchased: qty,
+              uom: item.uom || 'Nos',
+              unitPrice: price,
+              totalCost: parseFloat((qty * price).toFixed(2)),
+              particulars: item.particulars || 'COLLEGE PURPOSE',
+              lowStockThreshold: 5
+            };
+          });
+
+          setScannedItems(parsedItems);
+          setScannedInvoiceMeta({
+            billNo: data.billNo || '',
+            shopName: data.shopName || '',
+            dateOfPurchase: data.dateOfPurchase ? new Date(data.dateOfPurchase).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10)
+          });
 
           setSuccess('✅ AI successfully extracted invoice data!');
           setTimeout(() => setSuccess(''), 4000);
         } catch (err) {
-          setError('Failed to parse invoice automatically. Please try again.');
+          setError(err.response?.data?.error || err.response?.data?.message || err.message || 'Failed to parse invoice automatically. Please try again.');
         } finally {
           setVisionLoading(false);
         }
@@ -286,69 +418,66 @@ export default function InventoryPage() {
     setError('');
 
     setTimeout(() => {
-      const samples = [
-        {
-          itemName: 'Dell Latitude 3440 Laptop (Core i5 / 16GB)',
-          company: 'Dell',
-          billNo: 'DL-2026-9901',
-          quantityPurchased: '10',
-          unitPrice: '48500',
-          totalCost: '485000',
-          shopName: 'Dell Exclusive Store',
-          segment: 'ELECTRONICS',
-          particulars: 'Faculty development room laptops'
-        },
-        {
-          itemName: 'Supreme Plastic Armless Chairs (Black)',
-          company: 'Supreme',
-          billNo: 'SUP-4491-X',
-          quantityPurchased: '50',
-          unitPrice: '750',
-          totalCost: '37500',
-          shopName: 'Supreme Furniture Mart',
-          segment: 'FURNITURE',
-          particulars: 'Seminar hall extra seating stock'
-        },
-        {
-          itemName: 'A4 Copier Paper Bundles (75 GSM)',
-          company: 'Century Copier',
-          billNo: 'CEN-8812',
-          quantityPurchased: '100',
-          unitPrice: '280',
-          totalCost: '28000',
-          shopName: 'Stationery Hub',
-          segment: 'STATIONERY',
-          particulars: 'College printing division general quota'
-        },
-        {
-          itemName: 'HDMI Male-to-Male Cables 5 Metre',
-          company: 'Terabyte',
-          billNo: 'TB-789-22',
-          quantityPurchased: '25',
-          unitPrice: '320',
-          totalCost: '8000',
-          shopName: 'Tech Solutions Ltd',
-          segment: 'COMPUTER ACCESSORIES',
-          particulars: 'Projector classrooms audio-visual upgrade'
-        }
-      ];
-
-      const chosen = samples[Math.floor(Math.random() * samples.length)];
-      setForm({
-        segment: chosen.segment,
-        itemName: chosen.itemName,
+      const mockResult = {
+        billNo: 'MOCK-BILL-2026',
+        shopName: 'Global Tech & Stationery Supplies',
         dateOfPurchase: new Date().toISOString().slice(0, 10),
-        company: chosen.company,
-        billNo: chosen.billNo,
-        uom: 'Nos',
-        quantityPurchased: chosen.quantityPurchased,
-        unitPrice: chosen.unitPrice,
-        totalCost: chosen.totalCost,
-        shopName: chosen.shopName,
-        particulars: chosen.particulars
+        items: [
+          {
+            segment: 'Electronics',
+            itemName: 'Dell Latitude 3440 Laptop (Core i5 / 16GB)',
+            company: 'Dell',
+            quantityPurchased: 10,
+            uom: 'Nos',
+            unitPrice: 48500,
+            particulars: 'Faculty development room laptops'
+          },
+          {
+            segment: 'Stationary',
+            itemName: 'A4 Copier Paper Bundles (75 GSM)',
+            company: 'Century Copier',
+            quantityPurchased: 100,
+            uom: 'Bundles',
+            unitPrice: 280,
+            particulars: 'College printing division general quota'
+          },
+          {
+            segment: 'NETWORK',
+            itemName: 'HDMI Male-to-Male Cables 5 Metre',
+            company: 'Terabyte',
+            quantityPurchased: 25,
+            uom: 'Nos',
+            unitPrice: 320,
+            particulars: 'Projector classrooms audio-visual upgrade'
+          }
+        ]
+      };
+
+      const parsedItems = mockResult.items.map((item, idx) => {
+        const qty = parseFloat(item.quantityPurchased) || 1;
+        const price = parseFloat(item.unitPrice) || 0;
+        return {
+          tempId: `scanned-${idx}-${Date.now()}`,
+          segment: item.segment || 'OTHER',
+          itemName: item.itemName || '',
+          company: item.company || '',
+          quantityPurchased: qty,
+          uom: item.uom || 'Nos',
+          unitPrice: price,
+          totalCost: parseFloat((qty * price).toFixed(2)),
+          particulars: item.particulars || 'COLLEGE PURPOSE',
+          lowStockThreshold: 5
+        };
       });
 
-      setSuccess('✨ [Demo Mode] AI successfully simulated parsing sample invoice!');
+      setScannedItems(parsedItems);
+      setScannedInvoiceMeta({
+        billNo: mockResult.billNo,
+        shopName: mockResult.shopName,
+        dateOfPurchase: mockResult.dateOfPurchase
+      });
+
+      setSuccess('✨ [Demo Mode] AI successfully simulated parsing multiple items from sample invoice!');
       setVisionLoading(false);
       setTimeout(() => setSuccess(''), 4000);
     }, 900);
@@ -556,10 +685,9 @@ export default function InventoryPage() {
         </div>
       )}
 
-
       {showAddModal && (
         <div className="modal-overlay" onClick={e => e.target === e.currentTarget && setShowAddModal(false)}>
-          <div className="modal" style={{ maxWidth: 760 }}>
+          <div className="modal" style={{ maxWidth: scannedItems ? 1150 : 760 }}>
             <div className="modal-header">
               <h3 className="modal-title">{editItem ? '✏️ Edit Item' : '➕ Add New Item'}</h3>
               <button className="modal-close" onClick={() => setShowAddModal(false)}>✕</button>
@@ -590,101 +718,286 @@ export default function InventoryPage() {
               )}
             </div>
 
-            <form onSubmit={handleSave}>
-              {/* Row 1: Segment + Item Name */}
-              <div className="form-row">
-                <div className="form-group">
-                  <label className="form-label">Segment (Category) *</label>
-                  <select className="form-control" value={form.segment} onChange={e => setForm({ ...form, segment: e.target.value })} required>
-                    <option value="">Select segment</option>
-                    {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
-                  </select>
-                </div>
-                <div className="form-group" style={{ flex: 2 }}>
-                  <label className="form-label">Item Name *</label>
-                  <input className="form-control" list="item-names-list" placeholder="e.g. A4 BUNDLES" value={form.itemName} onChange={e => handleItemNameChange(e.target.value)} required />
-                  <datalist id="item-names-list">
-                    {suggestions.itemNames.map((name, i) => <option key={i} value={name} />)}
-                  </datalist>
-                </div>
-              </div>
-              {/* Row 2: Date + Company + Bill No */}
-              <div className="form-row">
-                <div className="form-group">
-                  <label className="form-label">Date of Purchase</label>
-                  <input type="date" className="form-control" value={form.dateOfPurchase} onChange={e => setForm({ ...form, dateOfPurchase: e.target.value })} />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Purchased-Item Company</label>
-                  <input className="form-control" list="vendors-list" placeholder="e.g. JK EASY" value={form.company} onChange={e => setForm({ ...form, company: e.target.value })} />
-                  <datalist id="vendors-list">
-                    {suggestions.vendors.map((v, i) => <option key={i} value={v} />)}
-                  </datalist>
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Bill / Invoice No</label>
-                  <input className="form-control" placeholder="e.g. 2338" value={form.billNo} onChange={e => setForm({ ...form, billNo: e.target.value })} />
-                </div>
-              </div>
-              {/* Row 3: UOM + QTY + Unit Price + Cost (auto) */}
-              <div className="form-row">
-                <div className="form-group">
-                  <label className="form-label">UOM (Unit of Material)</label>
-                  <select className="form-control" value={form.uom} onChange={e => setForm({ ...form, uom: e.target.value })}>
-                    {['Nos', 'Kg', 'Litres', 'Metres', 'Box', 'Set', 'Pair', 'Roll', 'Packet', 'Bundle', 'Bundles', 'QTY', 'PCS', 'KG', 'NOS', 'Feets'].map(u => <option key={u} value={u}>{u}</option>)}
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label className="form-label">QTY (Quantity) *</label>
-                  <input type="number" className="form-control" placeholder="0" min="0" step="any" value={form.quantityPurchased} onChange={handleQtyChange} required />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Unit Price (₹)</label>
-                  <input type="number" className="form-control" placeholder="0.00" min="0" step="any" value={form.unitPrice} onChange={handleUnitPriceChange} />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Cost of All Units (₹)</label>
-                  <input type="number" className="form-control" placeholder="0.00" min="0" step="any" style={{ background: 'var(--surface2)', fontWeight: 700, color: '#f97316' }} value={form.totalCost} onChange={handleTotalCostChange} />
-                </div>
-              </div>
-              {editItem && Number(form.quantityPurchased) !== Number(editItem.quantityPurchased) && (
-                <div className="form-row">
-                  <div className="form-group" style={{ flex: 1 }}>
-                    <label className="form-label" style={{ color: 'var(--warning, #f59e0b)', fontWeight: 'bold' }}>⚠️ Stock Adjustment Reason *</label>
-                    <select className="form-control" style={{ borderColor: 'var(--warning, #f59e0b)' }} value={form.varianceReason || ''} onChange={e => setForm({ ...form, varianceReason: e.target.value })} required>
-                      <option value="">-- Select reason for quantity change --</option>
-                      <option value="Cycle Count Correction">Cycle Count Correction</option>
-                      <option value="Damaged / Broken">Damaged / Broken</option>
-                      <option value="Data Entry Correction">Data Entry Correction</option>
-                      <option value="Theft / Lost">Theft / Lost</option>
-                      <option value="Other">Other</option>
-                    </select>
+            {scannedItems ? (
+              <form onSubmit={handleSaveScannedItems}>
+                <div style={{ background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: 16, marginBottom: 16 }}>
+                  <p style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)', letterSpacing: '0.08em', marginTop: 0, marginBottom: 12 }}>INVOICE METADATA</p>
+                  <div className="form-row">
+                    <div className="form-group">
+                      <label className="form-label">Bill / Invoice No</label>
+                      <input
+                        className="form-control"
+                        placeholder="e.g. 2338"
+                        value={scannedInvoiceMeta.billNo}
+                        onChange={e => setScannedInvoiceMeta({ ...scannedInvoiceMeta, billNo: e.target.value })}
+                      />
+                    </div>
+                    <div className="form-group" style={{ flex: 1.5 }}>
+                      <label className="form-label">Purchased From (Shop Name)</label>
+                      <input
+                        className="form-control"
+                        placeholder="e.g. LALITHA FANCY & STATIONERY"
+                        value={scannedInvoiceMeta.shopName}
+                        onChange={e => setScannedInvoiceMeta({ ...scannedInvoiceMeta, shopName: e.target.value })}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Date of Purchase</label>
+                      <input
+                        type="date"
+                        className="form-control"
+                        value={scannedInvoiceMeta.dateOfPurchase}
+                        onChange={e => setScannedInvoiceMeta({ ...scannedInvoiceMeta, dateOfPurchase: e.target.value })}
+                      />
+                    </div>
                   </div>
                 </div>
-              )}
-              {/* Row 4: Shop + Particulars + Low Stock Alert Threshold */}
-              <div className="form-row">
-                <div className="form-group">
-                  <label className="form-label">Purchased From (Shop Name)</label>
-                  <input className="form-control" list="vendors-list" placeholder="e.g. LALITHA FANCY & STATIONERY" value={form.shopName} onChange={e => setForm({ ...form, shopName: e.target.value })} />
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <p style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)', letterSpacing: '0.08em', margin: 0 }}>EXTRACTED ITEMS ({scannedItems.length})</p>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={handleAddScannedItemRow}>
+                    ➕ Add Item Row
+                  </button>
                 </div>
-                <div className="form-group" style={{ flex: 2 }}>
-                  <label className="form-label">Particulars</label>
-                  <input className="form-control" list="particulars-list" placeholder="e.g. COLLEGE PURPOSE" value={form.particulars} onChange={e => setForm({ ...form, particulars: e.target.value })} />
-                  <datalist id="particulars-list">
-                    {suggestions.particulars.map((p, i) => <option key={i} value={p} />)}
-                  </datalist>
+
+                <div style={{ overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 'var(--radius)', marginBottom: 16 }}>
+                  <table className="table" style={{ width: '100%', borderCollapse: 'collapse', margin: 0 }}>
+                    <thead>
+                      <tr>
+                        <th style={{ padding: '8px 12px', fontSize: 11, width: 30 }}>#</th>
+                        <th style={{ padding: '8px 12px', fontSize: 11, minWidth: 150 }}>Segment (Category) *</th>
+                        <th style={{ padding: '8px 12px', fontSize: 11, minWidth: 180 }}>Item Name *</th>
+                        <th style={{ padding: '8px 12px', fontSize: 11, minWidth: 120 }}>Company / Brand</th>
+                        <th style={{ padding: '8px 12px', fontSize: 11, width: 80 }}>QTY *</th>
+                        <th style={{ padding: '8px 12px', fontSize: 11, width: 90 }}>UOM</th>
+                        <th style={{ padding: '8px 12px', fontSize: 11, width: 90 }}>Unit Price (₹)</th>
+                        <th style={{ padding: '8px 12px', fontSize: 11, width: 100 }}>Total Cost (₹)</th>
+                        <th style={{ padding: '8px 12px', fontSize: 11, minWidth: 160 }}>Particulars</th>
+                        <th style={{ padding: '8px 12px', fontSize: 11, width: 70 }}>Low Threshold</th>
+                        <th style={{ padding: '8px 12px', fontSize: 11, width: 50, textAlign: 'center' }}>Remove</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {scannedItems.map((item, idx) => (
+                        <tr key={item.tempId} style={{ borderTop: '1px solid var(--border)' }}>
+                          <td style={{ padding: '6px 12px', fontSize: 12, verticalAlign: 'middle' }}>{idx + 1}</td>
+                          <td style={{ padding: '6px 8px' }}>
+                            <select
+                              className="form-control form-control-sm"
+                              style={{ padding: '4px 8px', fontSize: 12, minWidth: 130, height: 'auto' }}
+                              value={item.segment}
+                              onChange={e => handleScannedItemChange(item.tempId, 'segment', e.target.value)}
+                              required
+                            >
+                              <option value="">Select Category</option>
+                              {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                            </select>
+                          </td>
+                          <td style={{ padding: '6px 8px' }}>
+                            <input
+                              className="form-control form-control-sm"
+                              style={{ padding: '4px 8px', fontSize: 12, minWidth: 180, height: 'auto' }}
+                              placeholder="e.g. A4 Papers"
+                              value={item.itemName}
+                              onChange={e => handleScannedItemChange(item.tempId, 'itemName', e.target.value)}
+                              required
+                            />
+                          </td>
+                          <td style={{ padding: '6px 8px' }}>
+                            <input
+                              className="form-control form-control-sm"
+                              style={{ padding: '4px 8px', fontSize: 12, minWidth: 110, height: 'auto' }}
+                              placeholder="e.g. Dell / JK"
+                              value={item.company}
+                              onChange={e => handleScannedItemChange(item.tempId, 'company', e.target.value)}
+                            />
+                          </td>
+                          <td style={{ padding: '6px 8px' }}>
+                            <input
+                              type="number"
+                              className="form-control form-control-sm"
+                              style={{ padding: '4px 8px', fontSize: 12, width: 70, height: 'auto' }}
+                              min="0.001"
+                              step="any"
+                              value={item.quantityPurchased}
+                              onChange={e => handleScannedItemChange(item.tempId, 'quantityPurchased', e.target.value)}
+                              required
+                            />
+                          </td>
+                          <td style={{ padding: '6px 8px' }}>
+                            <select
+                              className="form-control form-control-sm"
+                              style={{ padding: '4px 8px', fontSize: 12, minWidth: 90, height: 'auto' }}
+                              value={item.uom}
+                              onChange={e => handleScannedItemChange(item.tempId, 'uom', e.target.value)}
+                            >
+                              {['Nos', 'Kg', 'Litres', 'Metres', 'Box', 'Set', 'Pair', 'Roll', 'Packet', 'Bundle', 'Bundles', 'QTY', 'PCS', 'KG', 'NOS', 'Feets'].map(u => <option key={u} value={u}>{u}</option>)}
+                            </select>
+                          </td>
+                          <td style={{ padding: '6px 8px' }}>
+                            <input
+                              type="number"
+                              className="form-control form-control-sm"
+                              style={{ padding: '4px 8px', fontSize: 12, width: 85, height: 'auto' }}
+                              min="0"
+                              step="any"
+                              value={item.unitPrice}
+                              onChange={e => handleScannedItemChange(item.tempId, 'unitPrice', e.target.value)}
+                            />
+                          </td>
+                          <td style={{ padding: '6px 8px' }}>
+                            <input
+                              type="number"
+                              className="form-control form-control-sm"
+                              style={{ padding: '4px 8px', fontSize: 12, width: 95, height: 'auto', background: 'var(--surface2)', fontWeight: 700, color: '#f97316' }}
+                              min="0"
+                              step="any"
+                              value={item.totalCost}
+                              onChange={e => handleScannedItemChange(item.tempId, 'totalCost', e.target.value)}
+                            />
+                          </td>
+                          <td style={{ padding: '6px 8px' }}>
+                            <input
+                              className="form-control form-control-sm"
+                              style={{ padding: '4px 8px', fontSize: 12, minWidth: 150, height: 'auto' }}
+                              value={item.particulars}
+                              onChange={e => handleScannedItemChange(item.tempId, 'particulars', e.target.value)}
+                            />
+                          </td>
+                          <td style={{ padding: '6px 8px' }}>
+                            <input
+                              type="number"
+                              className="form-control form-control-sm"
+                              style={{ padding: '4px 8px', fontSize: 12, width: 60, height: 'auto' }}
+                              min="0"
+                              value={item.lowStockThreshold}
+                              onChange={e => handleScannedItemChange(item.tempId, 'lowStockThreshold', e.target.value)}
+                              required
+                            />
+                          </td>
+                          <td style={{ padding: '6px 8px', textAlign: 'center', verticalAlign: 'middle' }}>
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              style={{ background: 'rgba(239,68,68,0.1)', color: '#ef4444', border: '1px solid rgba(239,68,68,0.2)', padding: '2px 6px' }}
+                              onClick={() => handleRemoveScannedItem(item.tempId)}
+                              title="Remove item"
+                            >
+                              🗑️
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-                <div className="form-group" style={{ width: 150 }}>
-                  <label className="form-label">Low Stock Alert Threshold *</label>
-                  <input type="number" className="form-control" placeholder="5" min="0" value={form.lowStockThreshold} onChange={e => setForm({ ...form, lowStockThreshold: Number(e.target.value) })} required />
+
+                <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end', marginTop: 14 }}>
+                  <button type="button" className="btn btn-secondary" onClick={() => setScannedItems(null)}>
+                    Back to Manual Entry
+                  </button>
+                  <button type="submit" className="btn btn-primary" disabled={saving}>
+                    {saving ? 'Importing…' : `Save all ${scannedItems.length} items`}
+                  </button>
                 </div>
-              </div>
-              <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end', marginTop: 8 }}>
-                <button type="button" className="btn btn-secondary" onClick={() => setShowAddModal(false)}>Cancel</button>
-                <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Saving…' : editItem ? 'Update Item' : 'Add Item'}</button>
-              </div>
-            </form>
+              </form>
+            ) : (
+              <form onSubmit={handleSave}>
+                {/* Row 1: Segment + Item Name */}
+                <div className="form-row">
+                  <div className="form-group">
+                    <label className="form-label">Segment (Category) *</label>
+                    <select className="form-control" value={form.segment} onChange={e => setForm({ ...form, segment: e.target.value })} required>
+                      <option value="">Select segment</option>
+                      {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  </div>
+                  <div className="form-group" style={{ flex: 2 }}>
+                    <label className="form-label">Item Name *</label>
+                    <input className="form-control" list="item-names-list" placeholder="e.g. A4 BUNDLES" value={form.itemName} onChange={e => handleItemNameChange(e.target.value)} required />
+                    <datalist id="item-names-list">
+                      {suggestions.itemNames.map((name, i) => <option key={i} value={name} />)}
+                    </datalist>
+                  </div>
+                </div>
+                {/* Row 2: Date + Company + Bill No */}
+                <div className="form-row">
+                  <div className="form-group">
+                    <label className="form-label">Date of Purchase</label>
+                    <input type="date" className="form-control" value={form.dateOfPurchase} onChange={e => setForm({ ...form, dateOfPurchase: e.target.value })} />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Purchased-Item Company</label>
+                    <input className="form-control" list="vendors-list" placeholder="e.g. JK EASY" value={form.company} onChange={e => setForm({ ...form, company: e.target.value })} />
+                    <datalist id="vendors-list">
+                      {suggestions.vendors.map((v, i) => <option key={i} value={v} />)}
+                    </datalist>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Bill / Invoice No</label>
+                    <input className="form-control" placeholder="e.g. 2338" value={form.billNo} onChange={e => setForm({ ...form, billNo: e.target.value })} />
+                  </div>
+                </div>
+                {/* Row 3: UOM + QTY + Unit Price + Cost (auto) */}
+                <div className="form-row">
+                  <div className="form-group">
+                    <label className="form-label">UOM (Unit of Material)</label>
+                    <select className="form-control" value={form.uom} onChange={e => setForm({ ...form, uom: e.target.value })}>
+                      {['Nos', 'Kg', 'Litres', 'Metres', 'Box', 'Set', 'Pair', 'Roll', 'Packet', 'Bundle', 'Bundles', 'QTY', 'PCS', 'KG', 'NOS', 'Feets'].map(u => <option key={u} value={u}>{u}</option>)}
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">QTY (Quantity) *</label>
+                    <input type="number" className="form-control" placeholder="0" min="0" step="any" value={form.quantityPurchased} onChange={handleQtyChange} required />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Unit Price (₹)</label>
+                    <input type="number" className="form-control" placeholder="0.00" min="0" step="any" value={form.unitPrice} onChange={handleUnitPriceChange} />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Cost of All Units (₹)</label>
+                    <input type="number" className="form-control" placeholder="0.00" min="0" step="any" style={{ background: 'var(--surface2)', fontWeight: 700, color: '#f97316' }} value={form.totalCost} onChange={handleTotalCostChange} />
+                  </div>
+                </div>
+                {editItem && Number(form.quantityPurchased) !== Number(editItem.quantityPurchased) && (
+                  <div className="form-row">
+                    <div className="form-group" style={{ flex: 1 }}>
+                      <label className="form-label" style={{ color: 'var(--warning, #f59e0b)', fontWeight: 'bold' }}>⚠️ Stock Adjustment Reason *</label>
+                      <select className="form-control" style={{ borderColor: 'var(--warning, #f59e0b)' }} value={form.varianceReason || ''} onChange={e => setForm({ ...form, varianceReason: e.target.value })} required>
+                        <option value="">-- Select reason for quantity change --</option>
+                        <option value="Cycle Count Correction">Cycle Count Correction</option>
+                        <option value="Damaged / Broken">Damaged / Broken</option>
+                        <option value="Data Entry Correction">Data Entry Correction</option>
+                        <option value="Theft / Lost">Theft / Lost</option>
+                        <option value="Other">Other</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
+                {/* Row 4: Shop + Particulars + Low Stock Alert Threshold */}
+                <div className="form-row">
+                  <div className="form-group">
+                    <label className="form-label">Purchased From (Shop Name)</label>
+                    <input className="form-control" list="vendors-list" placeholder="e.g. LALITHA FANCY & STATIONERY" value={form.shopName} onChange={e => setForm({ ...form, shopName: e.target.value })} />
+                  </div>
+                  <div className="form-group" style={{ flex: 2 }}>
+                    <label className="form-label">Particulars</label>
+                    <input className="form-control" list="particulars-list" placeholder="e.g. COLLEGE PURPOSE" value={form.particulars} onChange={e => setForm({ ...form, particulars: e.target.value })} />
+                    <datalist id="particulars-list">
+                      {suggestions.particulars.map((p, i) => <option key={i} value={p} />)}
+                    </datalist>
+                  </div>
+                  <div className="form-group" style={{ width: 150 }}>
+                    <label className="form-label">Low Stock Alert Threshold *</label>
+                    <input type="number" className="form-control" placeholder="5" min="0" value={form.lowStockThreshold} onChange={e => setForm({ ...form, lowStockThreshold: Number(e.target.value) })} required />
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end', marginTop: 8 }}>
+                  <button type="button" className="btn btn-secondary" onClick={() => setShowAddModal(false)}>Cancel</button>
+                  <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Saving…' : editItem ? 'Update Item' : 'Add Item'}</button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

@@ -947,14 +947,28 @@ export const mockMasterAPI = {
 
 export const mockAgentsAPI = {
   vision: (base64Image, mimeType) => {
-    // This is simulated in code from InventoryPage, but we keep the endpoint wrapper
     return simulateLatency({
-      itemName: 'Dell UltraSharp 24 Monitor U2422H',
-      company: 'Dell',
       billNo: 'IN-7781-B',
-      quantityPurchased: '5',
-      unitPrice: '18500',
-      shopName: 'Tech Solutions Ltd'
+      shopName: 'Tech Solutions Ltd',
+      dateOfPurchase: new Date().toISOString().split('T')[0],
+      items: [
+        {
+          itemName: 'Dell UltraSharp 24 Monitor U2422H',
+          company: 'Dell',
+          quantityPurchased: 5,
+          unitPrice: 18500,
+          segment: 'Electronics',
+          uom: 'Nos'
+        },
+        {
+          itemName: 'HDMI Male-to-Male Cables 5 Metre',
+          company: 'Terabyte',
+          quantityPurchased: 10,
+          unitPrice: 320,
+          segment: 'NETWORK',
+          uom: 'Nos'
+        }
+      ]
     });
   },
   getForecast: () => {
