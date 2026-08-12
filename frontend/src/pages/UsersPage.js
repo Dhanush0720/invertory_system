@@ -172,7 +172,7 @@ export default function UsersPage() {
                 <label className="form-label">Role *</label>
                 <select className="form-control" value={form.role} onChange={e => setForm({ ...form, role: e.target.value })}>
                   <option value="admin">👑 Admin — Full access</option>
-                  <option value="staff">📦 Staff / Estate Manager — Add & distribute</option>
+                  <option value="staff">📦 Staff — Add & distribute</option>
                   <option value="viewer">👁️ Viewer — Read only</option>
                   <option value="mess">🍽️ Mess Manager — Mess module only</option>
                   <option value="mess_staff">🍳 Mess Staff — Limited mess modules</option>

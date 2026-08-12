@@ -411,11 +411,27 @@ export const mockItemsAPI = {
     }
     if (params.search) {
       const q = params.search.toLowerCase();
-      list = list.filter(i => 
-        i.itemName.toLowerCase().includes(q) || 
-        (i.company || '').toLowerCase().includes(q) ||
-        (i.particulars || '').toLowerCase().includes(q)
-      );
+      list = list.filter(i => {
+        const itemDateStr = i.dateOfPurchase ? new Date(i.dateOfPurchase).toLocaleDateString('en-IN') : '';
+        return (
+          i.itemName.toLowerCase().includes(q) || 
+          (i.company || '').toLowerCase().includes(q) ||
+          (i.particulars || '').toLowerCase().includes(q) ||
+          (i.billNo || '').toLowerCase().includes(q) ||
+          itemDateStr.toLowerCase().includes(q)
+        );
+      });
+    }
+
+    if (params.startDate) {
+      const sDate = new Date(params.startDate);
+      sDate.setHours(0, 0, 0, 0);
+      list = list.filter(i => i.dateOfPurchase && new Date(i.dateOfPurchase) >= sDate);
+    }
+    if (params.endDate) {
+      const eDate = new Date(params.endDate);
+      eDate.setHours(23, 59, 59, 999);
+      list = list.filter(i => i.dateOfPurchase && new Date(i.dateOfPurchase) <= eDate);
     }
 
     // Pagination

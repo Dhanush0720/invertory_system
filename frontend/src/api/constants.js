@@ -20,7 +20,7 @@ export const ROLE_COLORS = {
 
 export const ROLE_LABELS = {
   admin: 'Admin',
-  staff: 'Staff / Estate Manager',
+  staff: 'Staff',
   viewer: 'Viewer',
   mess: 'Mess Manager',
   mess_staff: 'Mess Staff'

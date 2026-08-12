@@ -414,7 +414,7 @@ export default function ExcelImportModal({ onClose, onImported }) {
                   <span key={c} style={{ fontSize: 12, color: 'var(--text2)', background: 'var(--border)', padding: '2px 8px', borderRadius: 4 }}>{c}</span>
                 ))}
               </div>
-              <p style={{ fontSize: 12, color: 'var(--text2)', marginTop: 10 }}>💡 Your Excel file from the estate manager will be auto-detected correctly.</p>
+              <p style={{ fontSize: 12, color: 'var(--text2)', marginTop: 10 }}>💡 Your Excel file will be auto-detected correctly.</p>
             </div>
           </div>
         )}

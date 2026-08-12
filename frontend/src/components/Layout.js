@@ -207,7 +207,7 @@ export default function Layout() {
         <div className="sidebar-footer">
           {/* Version Tag */}
           <div className="version-row" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, padding: '0 2px', width: '100%' }}>
-            <span style={{ fontSize: 10, color: 'var(--text3)', letterSpacing: '0.5px' }}>ESTATE MANAGER</span>
+            <span style={{ fontSize: 10, color: 'var(--text3)', letterSpacing: '0.5px' }}>INVENTORY SYSTEM</span>
             <span style={{ fontSize: 10, background: 'var(--accent-subtle)', color: 'var(--accent)', padding: '2px 7px', borderRadius: 20, border: '1px solid var(--border)', fontWeight: 600 }}>v3.0</span>
           </div>
 

@@ -45,6 +45,8 @@ export default function InventoryPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [segFilter, setSegFilter] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
   const [showDistModal, setShowDistModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
@@ -87,7 +89,14 @@ export default function InventoryPage() {
   const fetchItems = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await itemsAPI.getAll({ search: debouncedSearch, segment: segFilter, page, limit: LIMIT });
+      const res = await itemsAPI.getAll({ 
+        search: debouncedSearch, 
+        segment: segFilter, 
+        startDate, 
+        endDate, 
+        page, 
+        limit: LIMIT 
+      });
       // Backend now returns { items, total, page, pages }
       const data = res.data;
       if (data.items) {
@@ -100,10 +109,10 @@ export default function InventoryPage() {
       }
     } catch (e) { console.error(e); }
     finally { setLoading(false); }
-  }, [debouncedSearch, segFilter, page]);
+  }, [debouncedSearch, segFilter, startDate, endDate, page]);
 
   // Reset to page 1 on filter/search change
-  useEffect(() => { setPage(1); }, [debouncedSearch, segFilter]);
+  useEffect(() => { setPage(1); }, [debouncedSearch, segFilter, startDate, endDate]);
 
   const fetchSuggestions = useCallback(async () => {
     try {
@@ -690,13 +699,27 @@ export default function InventoryPage() {
 
       {/* Search & Filter */}
       <div className="card" style={{ padding: '14px 18px', marginBottom: 16 }}>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-          <input className="form-control" placeholder="🔍  Search item name, company, particulars…" style={{ flex: 1, minWidth: 200 }}
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+          <input className="form-control" placeholder="🔍  Search item, company, bill no, date…" style={{ flex: 1, minWidth: 260 }}
             value={search} onChange={e => setSearch(e.target.value)} />
-          <select className="form-control" style={{ width: 190 }} value={segFilter} onChange={e => setSegFilter(e.target.value)}>
+          <select className="form-control" style={{ width: 160 }} value={segFilter} onChange={e => setSegFilter(e.target.value)}>
             <option value="">All Segments</option>
             {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
+
+          {/* Date Range Filters */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span style={{ fontSize: 11, color: 'var(--text2)', fontWeight: 600 }}>From:</span>
+            <input type="date" className="form-control" style={{ width: 130, fontSize: 12 }} value={startDate} onChange={e => setStartDate(e.target.value)} />
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span style={{ fontSize: 11, color: 'var(--text2)', fontWeight: 600 }}>To:</span>
+            <input type="date" className="form-control" style={{ width: 130, fontSize: 12 }} value={endDate} onChange={e => setEndDate(e.target.value)} />
+          </div>
+
+          {(startDate || endDate) && (
+            <button className="btn btn-secondary btn-sm" onClick={() => { setStartDate(''); setEndDate(''); }} style={{ padding: '6px 12px', fontSize: 11 }}>✕ Clear Date</button>
+          )}
         </div>
       </div>
 

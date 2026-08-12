@@ -143,7 +143,22 @@ export default function Dashboard() {
 
   const filteredItems = useMemo(() => {
     let list = [...allItems];
-    if (search)     list = list.filter(i => [i.itemName, i.segment, i.company, i.shopName, i.particulars].some(f => f?.toLowerCase().includes(search.toLowerCase())));
+    if (search) {
+      const s = search.toLowerCase();
+      list = list.filter(i => {
+        const itemDateStr = i.dateOfPurchase ? new Date(i.dateOfPurchase).toLocaleDateString('en-IN') : '';
+        const fields = [
+          i.itemName,
+          i.segment,
+          i.company,
+          i.shopName,
+          i.particulars,
+          i.billNo,
+          itemDateStr
+        ];
+        return fields.some(f => f?.toLowerCase().includes(s));
+      });
+    }
     if (catFilter)  list = list.filter(i => i.segment === catFilter);
     if (quickFilter === 'outofstock') list = list.filter(i => (i.quantityRemaining ?? 0) <= 0);
     if (quickFilter === 'lowstock')   list = list.filter(i => (i.quantityRemaining ?? 0) > 0 && (i.quantityRemaining ?? 0) <= 5);
@@ -250,7 +265,7 @@ export default function Dashboard() {
       {/* ── INVENTORY SEARCH & FILTER ── */}
       <div className="card" style={{ marginBottom: 16, padding: '14px 18px' }}>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 10, alignItems: 'center' }}>
-          <input className="form-control" placeholder="🔍  Search item, segment, company…" style={{ flex: 1, minWidth: 220 }}
+           <input className="form-control" placeholder="🔍  Search item, company, bill no, date…" style={{ flex: 1, minWidth: 220 }}
             value={search} onChange={e => setSearch(e.target.value)} />
           <select className="form-control" style={{ width: 190 }} value={catFilter} onChange={e => setCatFilter(e.target.value)}>
             <option value="">📂 All Segments</option>

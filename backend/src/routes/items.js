@@ -21,13 +21,27 @@ async function buildDistMap(itemIds) {
 // GET /api/items  (supports ?page=1&limit=50&segment=&search=)
 router.get('/', protect, async (req, res) => {
   try {
-    const { segment, search } = req.query;
+    const { segment, search, startDate, endDate } = req.query;
     const page = Math.max(1, parseInt(req.query.page) || 1);
     const limit = Math.min(200, parseInt(req.query.limit) || 50);
     const skip = (page - 1) * limit;
 
     let query = {};
     if (segment) query.segment = segment;
+
+    if (startDate || endDate) {
+      query.dateOfPurchase = {};
+      if (startDate) {
+        const sDate = new Date(startDate);
+        sDate.setHours(0, 0, 0, 0);
+        query.dateOfPurchase.$gte = sDate;
+      }
+      if (endDate) {
+        const eDate = new Date(endDate);
+        eDate.setHours(23, 59, 59, 999);
+        query.dateOfPurchase.$lte = eDate;
+      }
+    }
     if (search) {
       const safeSearch = escapeRegex(search);
       query.$or = [
@@ -35,7 +49,40 @@ router.get('/', protect, async (req, res) => {
         { company: { $regex: safeSearch, $options: 'i' } },
         { shopName: { $regex: safeSearch, $options: 'i' } },
         { particulars: { $regex: safeSearch, $options: 'i' } },
+        { billNo: { $regex: safeSearch, $options: 'i' } },
       ];
+
+      // Check if the query is a valid date or matching date format
+      let parsedDate = null;
+      const dmvRegex = /^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{4})$/;
+      const match = safeSearch.match(dmvRegex);
+      if (match) {
+        const day = parseInt(match[1]);
+        const month = parseInt(match[2]) - 1;
+        const year = parseInt(match[3]);
+        const d = new Date(year, month, day);
+        if (!isNaN(d.getTime())) {
+          parsedDate = d;
+        }
+      } else {
+        const d = new Date(search);
+        if (!isNaN(d.getTime()) && d.getTime() > 0) {
+          parsedDate = d;
+        }
+      }
+
+      if (parsedDate) {
+        const startOfDay = new Date(parsedDate);
+        startOfDay.setHours(0, 0, 0, 0);
+        const endOfDay = new Date(parsedDate);
+        endOfDay.setHours(23, 59, 59, 999);
+        query.$or.push({
+          dateOfPurchase: {
+            $gte: startOfDay,
+            $lte: endOfDay
+          }
+        });
+      }
     }
 
     const [items, total] = await Promise.all([
