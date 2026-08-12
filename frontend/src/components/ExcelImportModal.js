@@ -61,9 +61,13 @@ const FIELD_MAP = {
   'rate':                      'unitPrice',
   'amount':                    'unitPrice',
 
-  // Total cost
-  'cost of all units':         'totalCost',
-  'cost of all units (₹)':     'totalCost',
+  // Cost calculations
+  'cost of all units':         'subtotal',
+  'cost of all units (₹)':     'subtotal',
+  'subtotal':                  'subtotal',
+  'discount':                  'discount',
+  'tax':                       'tax',
+  'gst':                       'tax',
   'total cost':                'totalCost',
   'total':                     'totalCost',
 
@@ -87,6 +91,7 @@ const FIELD_MAP = {
   // Dist QTY
   'qty distributed':           'quantityDistributed',
   'quantity distributed':      'quantityDistributed',
+  'qty_1':                     'quantityDistributed',
 
   // Dist date
   'date of distribution':      'dateOfDistribution',
@@ -96,7 +101,9 @@ const FIELD_MAP = {
   'distributed to dept':       'distributedToDepartment',
 
   // Person
-  'name of the person to which goods handover': 'handoverPerson',
+  'name of the person to which goods handover': 'distributedTo',
+  'handover person':           'distributedTo',
+  'distributed to':            'distributedTo',
 };
 
 const REQUIRED_FIELDS = ['itemName'];
@@ -109,11 +116,16 @@ const ALL_FIELDS = [
   { key: 'uom',                    label: 'UOM' },
   { key: 'quantityPurchased',      label: 'Qty Purchased' },
   { key: 'unitPrice',              label: 'Unit Price' },
+  { key: 'subtotal',               label: 'Subtotal' },
+  { key: 'discount',               label: 'Discount' },
+  { key: 'tax',                    label: 'Tax (₹)' },
+  { key: 'totalCost',              label: 'Total Cost' },
   { key: 'shopName',               label: 'Shop Name' },
   { key: 'particulars',            label: 'Particulars' },
   { key: 'quantityDistributed',    label: 'Qty Distributed' },
   { key: 'dateOfDistribution',     label: 'Date of Distribution' },
   { key: 'distributedToDepartment',label: 'Distributed To Dept' },
+  { key: 'distributedTo',          label: 'Handover Person' },
   { key: 'authorisedBy',           label: 'Authorised By' },
 ];
 
@@ -147,7 +159,8 @@ function validateRow(row, idx) {
 
   REQUIRED_FIELDS.forEach(f => {
     if (!row[f] || row[f].toString().trim() === '') {
-      errors.push(`Missing ${f}`);
+      const label = ALL_FIELDS.find(af => af.key === f)?.label || f;
+      errors.push(`${label.replace(' *', '')} is required`);
     }
   });
   
@@ -188,6 +201,85 @@ export default function ExcelImportModal({ onClose, onImported }) {
   const [result, setResult]       = useState(null);
   const [dragOver, setDragOver]   = useState(false);
   const fileRef = useRef();
+
+  const [selectedPreviewRow, setSelectedPreviewRow] = useState(null);
+  const [previewTab, setPreviewTab] = useState('all'); // 'all', 'invalid', 'valid'
+
+  // Drawer form states:
+  const [tempItemName, setTempItemName] = useState('');
+  const [tempCategory, setTempCategory] = useState('');
+  const [tempQty, setTempQty] = useState('');
+  const [tempUnitPrice, setTempUnitPrice] = useState('');
+  const [tempDiscount, setTempDiscount] = useState('');
+  const [tempTax, setTempTax] = useState('');
+  const [tempCompany, setTempCompany] = useState('');
+  const [tempBillNo, setTempBillNo] = useState('');
+  const [tempShopName, setTempShopName] = useState('');
+  const [tempParticulars, setTempParticulars] = useState('');
+  const [tempQtyDist, setTempQtyDist] = useState('');
+  const [tempDistDept, setTempDistDept] = useState('');
+
+  const selectRowForEdit = (row) => {
+    setSelectedPreviewRow(row);
+    setTempItemName(row.itemName || '');
+    setTempCategory(row.category || 'OTHER');
+    setTempQty(row.quantityPurchased !== undefined ? row.quantityPurchased.toString() : '');
+    setTempUnitPrice(row.unitPrice !== undefined ? row.unitPrice.toString() : '');
+    setTempDiscount(row.discount !== undefined ? row.discount.toString() : '');
+    setTempTax(row.tax !== undefined ? row.tax.toString() : '');
+    setTempCompany(row.company || '');
+    setTempBillNo(row.billNo || '');
+    setTempShopName(row.shopName || '');
+    setTempParticulars(row.particulars || '');
+    setTempQtyDist(row.quantityDistributed !== undefined ? row.quantityDistributed.toString() : '');
+    setTempDistDept(row.distributedToDepartment || '');
+  };
+
+  const handleSaveRow = () => {
+    if (!selectedPreviewRow) return;
+
+    const updatedRow = {
+      ...selectedPreviewRow,
+      itemName: tempItemName.trim(),
+      category: tempCategory,
+      quantityPurchased: tempQty === '' ? 0 : parseFloat(tempQty),
+      unitPrice: tempUnitPrice === '' ? 0 : parseFloat(tempUnitPrice),
+      discount: tempDiscount === '' ? 0 : parseFloat(tempDiscount),
+      tax: tempTax === '' ? 0 : parseFloat(tempTax),
+      company: tempCompany.trim() || undefined,
+      billNo: tempBillNo.trim() || undefined,
+      shopName: tempShopName.trim() || undefined,
+      particulars: tempParticulars.trim() || undefined,
+      quantityDistributed: tempQtyDist === '' ? 0 : parseFloat(tempQtyDist),
+      distributedToDepartment: tempDistDept.trim() || undefined,
+    };
+
+    // Re-calculate subtotal and total cost locally:
+    updatedRow.subtotal = parseFloat((updatedRow.quantityPurchased * updatedRow.unitPrice).toFixed(2)) || 0;
+    updatedRow.totalCost = parseFloat((Math.max(0, updatedRow.subtotal - updatedRow.discount) + updatedRow.tax).toFixed(2)) || 0;
+
+    // Re-run validation:
+    const errs = validateRow(updatedRow);
+    if (errs.length) {
+      updatedRow._errors = errs;
+      setInvalidRows(prev => {
+        const existing = prev.find(r => r._row === updatedRow._row);
+        if (existing) return prev.map(r => r._row === updatedRow._row ? updatedRow : r);
+        return [...prev, updatedRow].sort((a,b) => a._row - b._row);
+      });
+      setValidRows(prev => prev.filter(r => r._row !== updatedRow._row));
+      setSelectedPreviewRow(updatedRow);
+    } else {
+      delete updatedRow._errors;
+      setValidRows(prev => {
+        const existing = prev.find(r => r._row === updatedRow._row);
+        if (existing) return prev.map(r => r._row === updatedRow._row ? updatedRow : r);
+        return [...prev, updatedRow].sort((a,b) => a._row - b._row);
+      });
+      setInvalidRows(prev => prev.filter(r => r._row !== updatedRow._row));
+      setSelectedPreviewRow(updatedRow);
+    }
+  };
 
   // ── Step 1: parse workbook
   const handleFile = useCallback((f) => {
@@ -390,75 +482,220 @@ export default function ExcelImportModal({ onClose, onImported }) {
         {/* ── STEP 3: Preview ── */}
         {step === 3 && (
           <div>
-            {/* Summary */}
-            <div style={{ display: 'flex', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
-              <div style={{ flex: 1, padding: '14px 18px', background: 'rgba(34,197,94,0.08)', border: '1px solid rgba(34,197,94,0.25)', borderRadius: 10 }}>
-                <div style={{ fontSize: 24, fontWeight: 800, color: '#22c55e', fontFamily: 'Syne,sans-serif' }}>{validRows.length}</div>
-                <div style={{ fontSize: 13, color: 'var(--text2)' }}>✅ Valid rows — ready to import</div>
+            {/* Tab switch and stats */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 12 }}>
+              <div style={{ display: 'flex', background: 'var(--surface2)', borderRadius: 10, padding: 3, gap: 3 }}>
+                <button
+                  onClick={() => setPreviewTab('all')}
+                  style={{
+                    padding: '6px 14px', borderRadius: 8, fontSize: 12, fontWeight: 600,
+                    background: previewTab === 'all' ? 'var(--accent)' : 'transparent',
+                    color: previewTab === 'all' ? 'white' : 'var(--text2)',
+                    border: 'none', cursor: 'pointer', transition: 'all 0.15s'
+                  }}
+                >📋 All Rows ({validRows.length + invalidRows.length})</button>
+                <button
+                  onClick={() => setPreviewTab('invalid')}
+                  style={{
+                    padding: '6px 14px', borderRadius: 8, fontSize: 12, fontWeight: 600,
+                    background: previewTab === 'invalid' ? '#ef4444' : 'transparent',
+                    color: previewTab === 'invalid' ? 'white' : 'var(--text2)',
+                    border: 'none', cursor: 'pointer', transition: 'all 0.15s'
+                  }}
+                >⚠️ Needs Review ({invalidRows.length})</button>
+                <button
+                  onClick={() => setPreviewTab('valid')}
+                  style={{
+                    padding: '6px 14px', borderRadius: 8, fontSize: 12, fontWeight: 600,
+                    background: previewTab === 'valid' ? '#22c55e' : 'transparent',
+                    color: previewTab === 'valid' ? 'white' : 'var(--text2)',
+                    border: 'none', cursor: 'pointer', transition: 'all 0.15s'
+                  }}
+                >✅ Ready ({validRows.length})</button>
               </div>
-              <div style={{ flex: 1, padding: '14px 18px', background: invalidRows.length ? 'rgba(239,68,68,0.08)' : 'var(--surface2)', border: `1px solid ${invalidRows.length ? 'rgba(239,68,68,0.25)' : 'var(--border)'}`, borderRadius: 10 }}>
-                <div style={{ fontSize: 24, fontWeight: 800, color: invalidRows.length ? '#ef4444' : 'var(--text2)', fontFamily: 'Syne,sans-serif' }}>{invalidRows.length}</div>
-                <div style={{ fontSize: 13, color: 'var(--text2)' }}>⚠️ Invalid rows — will be skipped</div>
+              <div style={{ fontSize: 12, color: 'var(--text3)' }}>
+                Click on any row to open the editor drawer and correct values.
               </div>
             </div>
 
-            {/* Invalid rows */}
-            {invalidRows.length > 0 && (
-              <div style={{ marginBottom: 16, padding: 14, background: 'rgba(239,68,68,0.06)', border: '1px solid rgba(239,68,68,0.2)', borderRadius: 8 }}>
-                <p style={{ fontSize: 13, fontWeight: 600, color: '#ef4444', marginBottom: 8 }}>⚠️ Rows with errors (will be skipped):</p>
-                {invalidRows.slice(0, 5).map(r => (
-                  <div key={r._row} style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 4 }}>
-                    Row {r._row}: <strong>{r.itemName || '—'}</strong> — {r._errors.join(', ')}
-                  </div>
-                ))}
-                {invalidRows.length > 5 && <div style={{ fontSize: 12, color: 'var(--text2)' }}>…and {invalidRows.length - 5} more</div>}
-              </div>
-            )}
-
-            {/* Preview table of valid rows */}
-            {validRows.length > 0 && (
-              <>
-                <p style={{ fontSize: 13, color: 'var(--text2)', marginBottom: 10 }}>Preview of first 5 valid rows:</p>
-                <div style={{ overflowX: 'auto', marginBottom: 20, maxHeight: 260, overflowY: 'auto' }}>
+            {/* Main Dual Pane Container */}
+            <div style={{ display: 'flex', gap: 20, alignItems: 'stretch', marginBottom: 20 }}>
+              
+              {/* Left Pane: Scrollable List/Table */}
+              <div style={{ flex: selectedPreviewRow ? '1 1 50%' : '1 1 100%', minWidth: 0, display: 'flex', flexDirection: 'column', transition: 'all 0.3s ease' }}>
+                <div style={{ overflowX: 'auto', maxHeight: 350, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 10, background: 'var(--surface)' }}>
                   <table>
                     <thead>
                       <tr>
-                        <th>Row</th>
-                        <th>Category</th>
+                        <th style={{ width: 60 }}>Status</th>
+                        <th style={{ width: 50 }}>Row</th>
                         <th>Item Name</th>
+                        <th>Category</th>
                         <th>Qty</th>
-                        <th>Unit Price</th>
-                        <th>Dist. Qty</th>
-                        <th>Dist. Dept</th>
+                        <th>Total Cost</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {validRows.slice(0, 10).map(r => (
-                        <tr key={r._row}>
-                          <td style={{ color: 'var(--text2)' }}>{r._row}</td>
-                          <td><span className="badge badge-default" style={{ fontSize: 10 }}>{r.category || 'OTHER'}</span></td>
-                          <td style={{ fontWeight: 600 }}>{r.itemName}</td>
-                          <td>{r.quantityPurchased}</td>
-                          <td>{r.unitPrice ? `₹${r.unitPrice}` : '—'}</td>
-                          <td>{r.quantityDistributed || '—'}</td>
-                          <td style={{ color: 'var(--text2)' }}>{r.distributedToDepartment || '—'}</td>
-                        </tr>
-                      ))}
+                      {(() => {
+                        let displayedRows = [];
+                        if (previewTab === 'all') {
+                          displayedRows = [...invalidRows, ...validRows].sort((a, b) => a._row - b._row);
+                        } else if (previewTab === 'invalid') {
+                          displayedRows = invalidRows;
+                        } else {
+                          displayedRows = validRows;
+                        }
+
+                        if (displayedRows.length === 0) {
+                          return (
+                            <tr>
+                              <td colSpan="6" style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text3)' }}>
+                                No items found in this filter.
+                              </td>
+                            </tr>
+                          );
+                        }
+
+                        return displayedRows.map(r => {
+                          const isInvalid = !!r._errors;
+                          const isSelected = selectedPreviewRow?._row === r._row;
+                          return (
+                            <tr
+                              key={r._row}
+                              onClick={() => selectRowForEdit(r)}
+                              style={{
+                                cursor: 'pointer',
+                                background: isSelected ? 'var(--accent-glow)' : 'transparent',
+                                transition: 'all 0.15s'
+                              }}
+                            >
+                              <td>
+                                <span className={`badge ${isInvalid ? 'badge-error' : 'badge-success'}`} style={{ fontSize: 9, padding: '2px 6px' }}>
+                                  {isInvalid ? 'Invalid' : 'Valid'}
+                                </span>
+                              </td>
+                              <td style={{ color: 'var(--text3)' }}>{r._row}</td>
+                              <td style={{ fontWeight: 600, color: isSelected ? 'var(--accent-hover)' : 'var(--text)' }}>
+                                {r.itemName || <span style={{ color: 'red', fontStyle: 'italic' }}>[Missing Name]</span>}
+                              </td>
+                              <td><span className="badge badge-default" style={{ fontSize: 10 }}>{r.category || 'OTHER'}</span></td>
+                              <td>{r.quantityPurchased ?? 0}</td>
+                              <td style={{ fontWeight: 700, color: '#f97316' }}>
+                                ₹{(r.totalCost || 0).toLocaleString('en-IN')}
+                              </td>
+                            </tr>
+                          );
+                        });
+                      })()}
                     </tbody>
                   </table>
                 </div>
-              </>
-            )}
-
-            {validRows.length === 0 && (
-              <div className="empty-state">
-                <div className="icon">⚠️</div>
-                <h3>No valid rows found</h3>
-                <p>Please go back and fix column mappings</p>
               </div>
-            )}
 
-            <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
+              {/* Right Pane: Live Edit Drawer */}
+              {selectedPreviewRow && (
+                <div style={{ flex: '1 1 50%', background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 10, padding: 18, display: 'flex', flexDirection: 'column', gap: 14, animation: 'slideIn 0.25s ease', minWidth: 320 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 10 }}>
+                    <h4 style={{ margin: 0, fontSize: 14 }}>✏️ Edit Row {selectedPreviewRow._row}</h4>
+                    <button onClick={() => setSelectedPreviewRow(null)} style={{ background: 'transparent', border: 'none', color: 'var(--text3)', cursor: 'pointer', fontSize: 14 }}>✕</button>
+                  </div>
+
+                  {/* Errors Summary if invalid */}
+                  {selectedPreviewRow._errors && (
+                    <div style={{ padding: '10px 14px', background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.2)', borderRadius: 8, color: '#ef4444', fontSize: 12 }}>
+                      <strong>⚠️ Errors to fix:</strong>
+                      <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+                        {selectedPreviewRow._errors.map((e, idx) => <li key={idx}>{e}</li>)}
+                      </ul>
+                    </div>
+                  )}
+                  
+                  {/* Success notification if row is valid */}
+                  {!selectedPreviewRow._errors && (
+                    <div style={{ padding: '10px 14px', background: 'rgba(34,197,94,0.08)', border: '1px solid rgba(34,197,94,0.2)', borderRadius: 8, color: '#22c55e', fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span>✓ Row is valid and ready to import!</span>
+                    </div>
+                  )}
+
+                  {/* Form Scroll Container */}
+                  <div style={{ overflowY: 'auto', maxHeight: 250, display: 'flex', flexDirection: 'column', gap: 10, paddingRight: 4 }}>
+                    <div className="form-group">
+                      <label className="form-label" style={{ fontSize: 11 }}>Item Name *</label>
+                      <input className="form-control" style={{ borderColor: tempItemName.trim() ? '' : '#ef4444' }} value={tempItemName} onChange={e => setTempItemName(e.target.value)} />
+                    </div>
+                    
+                    <div style={{ display: 'flex', gap: 10 }}>
+                      <div className="form-group" style={{ flex: 1 }}>
+                        <label className="form-label" style={{ fontSize: 11 }}>Category</label>
+                        <select className="form-control" value={tempCategory} onChange={e => setTempCategory(e.target.value)}>
+                          {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                        </select>
+                      </div>
+                      <div className="form-group" style={{ flex: 1 }}>
+                        <label className="form-label" style={{ fontSize: 11 }}>Qty Purchased</label>
+                        <input type="number" className="form-control" value={tempQty} onChange={e => setTempQty(e.target.value)} />
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: 10 }}>
+                      <div className="form-group" style={{ flex: 1 }}>
+                        <label className="form-label" style={{ fontSize: 11 }}>Unit Price (₹)</label>
+                        <input type="number" className="form-control" value={tempUnitPrice} onChange={e => setTempUnitPrice(e.target.value)} />
+                      </div>
+                      <div className="form-group" style={{ flex: 1 }}>
+                        <label className="form-label" style={{ fontSize: 11 }}>Discount (₹)</label>
+                        <input type="number" className="form-control" value={tempDiscount} onChange={e => setTempDiscount(e.target.value)} />
+                      </div>
+                      <div className="form-group" style={{ flex: 1 }}>
+                        <label className="form-label" style={{ fontSize: 11 }}>Tax (₹)</label>
+                        <input type="number" className="form-control" value={tempTax} onChange={e => setTempTax(e.target.value)} />
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: 10 }}>
+                      <div className="form-group" style={{ flex: 1 }}>
+                        <label className="form-label" style={{ fontSize: 11 }}>Company</label>
+                        <input className="form-control" value={tempCompany} onChange={e => setTempCompany(e.target.value)} />
+                      </div>
+                      <div className="form-group" style={{ flex: 1 }}>
+                        <label className="form-label" style={{ fontSize: 11 }}>Bill No</label>
+                        <input className="form-control" value={tempBillNo} onChange={e => setTempBillNo(e.target.value)} />
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: 10 }}>
+                      <div className="form-group" style={{ flex: 1 }}>
+                        <label className="form-label" style={{ fontSize: 11 }}>Qty Distributed</label>
+                        <input type="number" className="form-control" value={tempQtyDist} onChange={e => setTempQtyDist(e.target.value)} />
+                      </div>
+                      <div className="form-group" style={{ flex: 1 }}>
+                        <label className="form-label" style={{ fontSize: 11 }}>Dist. Department</label>
+                        <input className="form-control" value={tempDistDept} onChange={e => setTempDistDept(e.target.value)} />
+                      </div>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label" style={{ fontSize: 11 }}>Shop Name</label>
+                      <input className="form-control" value={tempShopName} onChange={e => setTempShopName(e.target.value)} />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label" style={{ fontSize: 11 }}>Particulars</label>
+                      <textarea className="form-control" rows="2" style={{ resize: 'none' }} value={tempParticulars} onChange={e => setTempParticulars(e.target.value)} />
+                    </div>
+                  </div>
+
+                  {/* Action Buttons */}
+                  <div style={{ display: 'flex', gap: 10, marginTop: 'auto', paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+                    <button className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setSelectedPreviewRow(null)}>Cancel</button>
+                    <button className="btn btn-primary" style={{ flex: 2 }} onClick={handleSaveRow}>💾 Save & Revalidate</button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Bottom Actions */}
+            <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end', borderTop: '1px solid var(--border)', paddingTop: 16 }}>
               <button className="btn btn-secondary" onClick={() => setStep(2)}>← Back</button>
               {validRows.length > 0 && (
                 <button className="btn btn-primary" onClick={handleImport} disabled={importing}>

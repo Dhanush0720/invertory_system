@@ -37,6 +37,44 @@ function parseOptionalDate(value) {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
+function parseExcelDate(raw) {
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  
+  if (typeof raw === 'number') {
+    return new Date((raw - 25569) * 86400000);
+  }
+  
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    
+    // Try DD/MM/YYYY or DD-MM-YYYY or DD.MM.YYYY
+    const dmyRegex = /^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{4})$/;
+    const match = trimmed.match(dmyRegex);
+    if (match) {
+      const day = parseInt(match[1], 10);
+      const month = parseInt(match[2], 10) - 1; // 0-indexed month
+      const year = parseInt(match[3], 10);
+      const d = new Date(Date.UTC(year, month, day));
+      if (!isNaN(d.getTime())) return d;
+    }
+    
+    // Try YYYY-MM-DD
+    const ymdRegex = /^(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})$/;
+    const matchYmd = trimmed.match(ymdRegex);
+    if (matchYmd) {
+      const year = parseInt(matchYmd[1], 10);
+      const month = parseInt(matchYmd[2], 10) - 1;
+      const day = parseInt(matchYmd[3], 10);
+      const d = new Date(Date.UTC(year, month, day));
+      if (!isNaN(d.getTime())) return d;
+    }
+  }
+
+  const d = new Date(raw);
+  return isNaN(d.getTime()) ? null : d;
+}
+
 function isValidEmail(email) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
@@ -61,6 +99,9 @@ function isValidObjectId(id) {
 function sanitizeItemPayload(body = {}) {
   const quantityPurchased = parseNonNegativeNumber(body.quantityPurchased);
   const unitPrice = parseNonNegativeNumber(body.unitPrice, 0);
+  const subtotal = parseNonNegativeNumber(body.subtotal, 0);
+  const discount = parseNonNegativeNumber(body.discount, 0);
+  const tax = parseNonNegativeNumber(body.tax, 0);
   const totalCost = parseNonNegativeNumber(body.totalCost, 0);
   const dateOfPurchase = parseOptionalDate(body.dateOfPurchase);
   const warrantyExpiryDate = parseOptionalDate(body.warrantyExpiryDate);
@@ -69,8 +110,8 @@ function sanitizeItemPayload(body = {}) {
   if (!sanitizeText(body.itemName, { allowEmpty: false, max: 150 })) {
     return { error: 'Item name is required' };
   }
-  if (quantityPurchased === null || unitPrice === null || totalCost === null) {
-    return { error: 'Quantity and price values must be valid non-negative numbers' };
+  if (quantityPurchased === null || unitPrice === null || subtotal === null || discount === null || tax === null || totalCost === null) {
+    return { error: 'Quantity, price, subtotal, discount, and tax values must be valid non-negative numbers' };
   }
   if (dateOfPurchase === null || warrantyExpiryDate === null || nextMaintenanceDate === null) {
     return { error: 'One or more dates are invalid' };
@@ -90,6 +131,9 @@ function sanitizeItemPayload(body = {}) {
     uom: sanitizeText(body.uom, { max: 30 }) || 'Nos',
     quantityPurchased,
     unitPrice,
+    subtotal,
+    discount,
+    tax,
     totalCost,
     shopName: sanitizeText(body.shopName, { max: 150 }) || undefined,
     particulars: sanitizeText(body.particulars, { max: 250 }) || undefined,
@@ -173,6 +217,7 @@ module.exports = {
   isValidObjectId,
   normalizeEmail,
   parsePositiveNumber,
+  parseExcelDate,
   sanitizeDistributionPayload,
   sanitizeItemPayload,
   sanitizeLocationPayload,

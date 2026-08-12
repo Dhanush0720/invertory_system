@@ -8,7 +8,7 @@ const { askNirvahana } = require('../utils/agentService');
 // GET all active alerts
 router.get('/', protect, async (req, res) => {
   try {
-    const alerts = await Alert.find({ status: 'active' }).sort({ createdAt: -1 });
+    const alerts = await Alert.find({ status: 'active' }).populate('item').sort({ createdAt: -1 });
     res.status(200).json(alerts);
   } catch (error) {
     console.error('Error fetching alerts:', error);

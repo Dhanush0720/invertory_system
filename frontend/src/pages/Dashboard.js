@@ -164,6 +164,9 @@ export default function Dashboard() {
     const { default: jsPDF } = await import('jspdf');
     const { default: autoTable } = await import('jspdf-autotable');
     const doc = new jsPDF();
+
+    const fmtPDF = (n) => `Rs. ${Number(n).toLocaleString('en-IN')}`;
+
     doc.setFont("helvetica", "bold");
     doc.setFontSize(18);
     doc.text(`Department Audit Report: ${deptData.department}`, 14, 20);
@@ -173,21 +176,21 @@ export default function Dashboard() {
     doc.text(`Generated on: ${new Date().toLocaleDateString('en-IN')}`, 14, 30);
     doc.text(`Total Units Consumed: ${deptData.quantityDistributed.toLocaleString()}`, 14, 38);
     if (deptData.budget > 0) {
-      doc.text(`Consumed Value: ${fmtFull(deptData.estimatedValue)} out of ${fmtFull(deptData.budget)} budget`, 14, 46);
+      doc.text(`Consumed Value: ${fmtPDF(deptData.estimatedValue)} out of ${fmtPDF(deptData.budget)} budget`, 14, 46);
     } else {
-      doc.text(`Estimated Consumed Value: ${fmtFull(deptData.estimatedValue)}`, 14, 46);
+      doc.text(`Estimated Consumed Value: ${fmtPDF(deptData.estimatedValue)}`, 14, 46);
     }
     
     const tableData = (deptData.topItems || []).map((it, i) => [
       i + 1,
       it.name,
       it.qty.toLocaleString(),
-      fmtFull(it.cost)
+      fmtPDF(it.cost)
     ]);
 
     autoTable(doc, {
       startY: 55,
-      head: [['#', 'Item Name', 'Units Used', 'Est. Cost']],
+      head: [['#', 'Item Name', 'Units Used', 'Est. Cost (Rs.)']],
       body: tableData,
       theme: 'grid',
       headStyles: { fillColor: [249, 115, 22] }
@@ -244,9 +247,38 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* 2. Nirvahana AI AGENT ADDED HERE */}
-      <SmartAlerts />
-      <AskNirvahana />
+      {/* ── INVENTORY SEARCH & FILTER ── */}
+      <div className="card" style={{ marginBottom: 16, padding: '14px 18px' }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 10, alignItems: 'center' }}>
+          <input className="form-control" placeholder="🔍  Search item, segment, company…" style={{ flex: 1, minWidth: 220 }}
+            value={search} onChange={e => setSearch(e.target.value)} />
+          <select className="form-control" style={{ width: 190 }} value={catFilter} onChange={e => setCatFilter(e.target.value)}>
+            <option value="">📂 All Segments</option>
+            {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <select className="form-control" style={{ width: 170 }} value={sortBy} onChange={e => setSortBy(e.target.value)}>
+            <option value="name">Sort: Name A–Z</option>
+            <option value="remaining">Sort: Lowest Stock</option>
+            <option value="purchased">Sort: Most Purchased</option>
+            <option value="cost">Sort: Highest Cost</option>
+          </select>
+          {hasFilters && <button className="btn btn-secondary btn-sm" onClick={clearFilters}>✕ Clear</button>}
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <span style={{ fontSize: 12, color: 'var(--text2)' }}>Quick:</span>
+          {QUICK_FILTERS.map(f => (
+            <button key={f.key} onClick={() => setQuickFilter(quickFilter === f.key ? '' : f.key)}
+              style={{ padding: '4px 12px', borderRadius: 16, fontSize: 12, fontWeight: 600, cursor: 'pointer', border: '1px solid',
+                background: quickFilter === f.key ? 'var(--accent)' : 'var(--surface2)',
+                borderColor: quickFilter === f.key ? 'var(--accent)' : 'var(--border)',
+                color: quickFilter === f.key ? 'white' : 'var(--text2)', transition: 'all 0.15s', fontFamily: 'Syne, sans-serif'
+              }}>{f.label}</button>
+          ))}
+          {hasFilters && <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--text2)' }}>Showing <strong style={{ color: 'var(--accent)' }}>{filteredItems.length}</strong> of {allItems.length}</span>}
+        </div>
+      </div>
+
+      {/* Nirvahana AI agent briefing and chat relocated to the right column below */}
 
       {/* ── QUICK ACTIONS HUB ── */}
       <div className="card" style={{ marginBottom: 24, padding: '20px 24px' }}>
@@ -297,8 +329,11 @@ export default function Dashboard() {
         <StatCard icon="📋" label="Distributions Done" value={(stats.recentDistributions?.length ?? 0)} color="#84cc16" />
       </div>
 
-      {/* ── MESS MANAGEMENT SNAPSHOT ── */}
-      {messItems.length > 0 && (
+      {/* Main Grid Content Area (Expanded Full Width) */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 24, width: '100%', boxSizing: 'border-box' }}>
+
+          {/* ── MESS MANAGEMENT SNAPSHOT ── */}
+          {messItems.length > 0 && (
         <div className="card" style={{ marginBottom: 24, animation: 'fadeIn 0.4s ease' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -343,17 +378,6 @@ export default function Dashboard() {
 
         </div>
       )}
-
-      {/* ── NIRVAHANA FINANCIAL FORECASTER ── */}
-      <div className="card" style={{ marginBottom: 24, background: 'var(--forecast-bg)', borderColor: 'var(--forecast-border)' }}>
-        <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
-          <div style={{ width: 48, height: 48, borderRadius: '50%', background: 'rgba(168, 85, 247, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 24, boxShadow: '0 0 16px rgba(168,85,247,0.2)' }}>🔮</div>
-          <div style={{ flex: 1 }}>
-            <h3 style={{ fontSize: 16, color: 'var(--forecast-text)', margin: 0, fontFamily: 'Syne, sans-serif' }}>Nirvahana 30-Day Budget Forecast</h3>
-            <p style={{ fontSize: 13, color: 'var(--forecast-text2)', marginTop: 8, lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{forecast || "Calculating projections based on historical velocity..."}</p>
-          </div>
-        </div>
-      </div>
 
       {/* ── PURCHASE AMOUNT SECTION ── */}
       <div className="card" style={{ marginBottom: 24 }}>
@@ -701,36 +725,7 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* ── INVENTORY SEARCH & FILTER ── */}
-      <div className="card" style={{ marginBottom: 16, padding: '14px 18px' }}>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 10, alignItems: 'center' }}>
-          <input className="form-control" placeholder="🔍  Search item, segment, company…" style={{ flex: 1, minWidth: 220 }}
-            value={search} onChange={e => setSearch(e.target.value)} />
-          <select className="form-control" style={{ width: 190 }} value={catFilter} onChange={e => setCatFilter(e.target.value)}>
-            <option value="">📂 All Segments</option>
-            {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
-          </select>
-          <select className="form-control" style={{ width: 170 }} value={sortBy} onChange={e => setSortBy(e.target.value)}>
-            <option value="name">Sort: Name A–Z</option>
-            <option value="remaining">Sort: Lowest Stock</option>
-            <option value="purchased">Sort: Most Purchased</option>
-            <option value="cost">Sort: Highest Cost</option>
-          </select>
-          {hasFilters && <button className="btn btn-secondary btn-sm" onClick={clearFilters}>✕ Clear</button>}
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <span style={{ fontSize: 12, color: 'var(--text2)' }}>Quick:</span>
-          {QUICK_FILTERS.map(f => (
-            <button key={f.key} onClick={() => setQuickFilter(quickFilter === f.key ? '' : f.key)}
-              style={{ padding: '4px 12px', borderRadius: 16, fontSize: 12, fontWeight: 600, cursor: 'pointer', border: '1px solid',
-                background: quickFilter === f.key ? 'var(--accent)' : 'var(--surface2)',
-                borderColor: quickFilter === f.key ? 'var(--accent)' : 'var(--border)',
-                color: quickFilter === f.key ? 'white' : 'var(--text2)', transition: 'all 0.15s', fontFamily: 'Syne, sans-serif'
-              }}>{f.label}</button>
-          ))}
-          {hasFilters && <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--text2)' }}>Showing <strong style={{ color: 'var(--accent)' }}>{filteredItems.length}</strong> of {allItems.length}</span>}
-        </div>
-      </div>
+      {/* Relocated Search & Filter to the top fold of the page */}
 
       {/* ── INVENTORY TABLE — MATCHES EXCEL COLUMNS ── */}
       <div className="card" style={{ padding: 0, overflow: 'hidden', marginBottom: 24 }}>
@@ -819,6 +814,14 @@ export default function Dashboard() {
           </div>
         )}
       </div>
+
+          {/* AI anomalies alerts relocated underneath the Inventory Register table */}
+          <SmartAlerts />
+
+      </div> {/* Close Main Grid Content Area */}
+
+      {/* Floating AI Assistant Chatbot Trigger */}
+      <AskNirvahana />
 
       {stats.outOfStockItems > 0 && (
         <div className="alert alert-error">🚨 <strong>{stats.outOfStockItems} item(s) are out of stock.</strong> Please restock soon.</div>

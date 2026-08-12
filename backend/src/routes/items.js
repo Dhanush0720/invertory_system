@@ -4,7 +4,7 @@ const Item = require('../models/Item');
 const Distribution = require('../models/Distribution');
 const AuditLog = require('../models/AuditLog');
 const { protect, authorize } = require('../middleware/auth');
-const { escapeRegex, sanitizeItemPayload } = require('../utils/validation');
+const { escapeRegex, sanitizeItemPayload, parseExcelDate } = require('../utils/validation');
 
 // ── Helper: batch aggregation for all items (replaces N+1 per-item queries)
 async function buildDistMap(itemIds) {
@@ -192,14 +192,13 @@ router.post('/bulk-import', protect, authorize('admin', 'staff'), async (req, re
         const quantityPurchased = parseFloat(row.quantityPurchased) || 0;
         if (!itemName) throw new Error('Item name required');
 
-        let dateOfPurchase = new Date();
-        if (row.dateOfPurchase) {
-          const raw = row.dateOfPurchase;
-          if (typeof raw === 'number') dateOfPurchase = new Date((raw - 25569) * 86400000);
-          else { const p = new Date(raw); if (!isNaN(p)) dateOfPurchase = p; }
-        }
+        const dateOfPurchase = parseExcelDate(row.dateOfPurchase) || new Date();
         const unitPrice = parseFloat(row.unitPrice) || 0;
-        const totalCost = row.totalCost ? parseFloat(row.totalCost) : quantityPurchased * unitPrice;
+        const discount = parseFloat(row.discount) || 0;
+        const tax = parseFloat(row.tax) || 0;
+        const subtotal = row.subtotal ? parseFloat(row.subtotal) : parseFloat((quantityPurchased * unitPrice).toFixed(2));
+        const calculatedTotal = parseFloat((Math.max(0, subtotal - discount) + tax).toFixed(2));
+        const totalCost = row.totalCost ? parseFloat(row.totalCost) : calculatedTotal;
 
         const distQty = parseFloat(row.quantityDistributed) || 0;
         const doc = {
@@ -211,6 +210,9 @@ router.post('/bulk-import', protect, authorize('admin', 'staff'), async (req, re
           uom: (row.uom || 'Nos').toString().trim(),
           quantityPurchased,
           unitPrice,
+          subtotal,
+          discount,
+          tax,
           totalCost,
           shopName: (row.shopName || '').toString().trim() || undefined,
           particulars: (row.particulars || '').toString().trim() || undefined,
@@ -245,9 +247,8 @@ router.post('/bulk-import', protect, authorize('admin', 'staff'), async (req, re
       if (distQty > 0 && distQty <= doc.quantityPurchased) {
         let distDate = dateOfPurchase;
         if (rawRow.dateOfDistribution) {
-          const r = rawRow.dateOfDistribution;
-          if (typeof r === 'number') distDate = new Date((r - 25569) * 86400000);
-          else { const p = new Date(r); if (!isNaN(p)) distDate = p; }
+          const parsedDistDate = parseExcelDate(rawRow.dateOfDistribution);
+          if (parsedDistDate) distDate = parsedDistDate;
         }
         if (distDate && dateOfPurchase) {
           const pStr = new Date(dateOfPurchase).toISOString().split('T')[0];
@@ -261,6 +262,7 @@ router.post('/bulk-import', protect, authorize('admin', 'staff'), async (req, re
           quantityDistributed: distQty,
           dateOfDistribution: distDate,
           distributedToDepartment: (rawRow.distributedToDepartment || 'General').toString().trim(),
+          distributedTo: (rawRow.distributedTo || rawRow.handoverPerson || '').toString().trim() || undefined,
           authorisedBy: (rawRow.authorisedBy || 'Imported').toString().trim(),
           uom: created.uom,
           distributedBy: req.user._id

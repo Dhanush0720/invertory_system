@@ -66,15 +66,25 @@ async function runAutonomousAgent() {
             // Optional: Clear out old active alerts so the dashboard doesn't get cluttered
             await Alert.deleteMany({ status: 'active' });
 
-            // Prepare the new alerts for the database
-            const alertsToSave = insightsData.insights.map(alert => ({
-                severity: alert.severity,
-                issue_type: alert.issue_type,
-                message: alert.message,
-                recommended_action: alert.recommended_action,
-                action_code: alert.action_code,
-                status: 'active'
-            }));
+            // Prepare the new alerts for the database (resolve item names to ObjectIds)
+            const alertsToSave = [];
+            const { escapeRegex } = require('../utils/validation');
+            for (const alert of insightsData.insights) {
+                let itemId = undefined;
+                if (alert.itemName) {
+                    const found = await Item.findOne({ itemName: { $regex: new RegExp('^' + escapeRegex(alert.itemName.trim()) + '$', 'i') } });
+                    if (found) itemId = found._id;
+                }
+                alertsToSave.push({
+                    severity: alert.severity,
+                    issue_type: alert.issue_type,
+                    message: alert.message,
+                    recommended_action: alert.recommended_action,
+                    action_code: alert.action_code,
+                    item: itemId,
+                    status: 'active'
+                });
+            }
 
             // Save them all to MongoDB
             await Alert.insertMany(alertsToSave);

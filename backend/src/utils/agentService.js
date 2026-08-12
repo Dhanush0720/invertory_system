@@ -82,7 +82,8 @@ Output ONLY a valid JSON object (no markdown, no backticks) with this exact stru
       "issue_type": "Stockout Risk|Anomaly Detection",
       "message": "Clear, 1-sentence description.",
       "recommended_action": "What to do.",
-      "action_code": "AUTO_ORDER|FLAG_FOR_REVIEW|REALLOCATE"
+      "action_code": "AUTO_ORDER|FLAG_FOR_REVIEW|REALLOCATE",
+      "itemName": "The exact itemName of the item related to this issue from the input data (or empty if not related to a specific item)"
     }
   ]
 }

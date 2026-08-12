@@ -6,6 +6,7 @@ const alertSchema = new mongoose.Schema({
     message: { type: String, required: true },
     recommended_action: { type: String, required: true },
     action_code: { type: String, required: true },
+    item: { type: mongoose.Schema.Types.ObjectId, ref: 'Item' },
     status: { type: String, default: 'active' } // 'active' or 'resolved'
 }, { timestamps: true });
 

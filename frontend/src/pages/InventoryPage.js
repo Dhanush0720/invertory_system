@@ -12,6 +12,7 @@ import { COLLEGE_NAME } from '../config/logo';
 const emptyForm = {
   segment: '', itemName: '', dateOfPurchase: '', company: '',
   billNo: '', uom: 'Nos', quantityPurchased: '', unitPrice: '',
+  subtotal: '', discount: '', tax: '',
   totalCost: '', shopName: '', particulars: '', varianceReason: '',
   lowStockThreshold: 5
 };
@@ -47,6 +48,25 @@ export default function InventoryPage() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [showDistModal, setShowDistModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [showDetailsModal, setShowDetailsModal] = useState(false);
+  const [selectedItemDetails, setSelectedItemDetails] = useState(null);
+  const [itemDistributions, setItemDistributions] = useState([]);
+  const [loadingDetails, setLoadingDetails] = useState(false);
+
+  const handleShowDetails = async (item) => {
+    setSelectedItemDetails(item);
+    setShowDetailsModal(true);
+    setLoadingDetails(true);
+    try {
+      const res = await distributionsAPI.getAll({ itemId: item._id });
+      setItemDistributions(res.data);
+    } catch (err) {
+      console.error("Failed to load item distributions", err);
+    } finally {
+      setLoadingDetails(false);
+    }
+  };
+
   const [editItem, setEditItem] = useState(null);
   const [form, setForm] = useState(emptyForm);
   const [distForm, setDistForm] = useState(emptyDist);
@@ -135,6 +155,9 @@ export default function InventoryPage() {
       uom: item.uom || 'Nos',
       quantityPurchased: item.quantityPurchased || '',
       unitPrice: item.unitPrice || '',
+      subtotal: item.subtotal || '',
+      discount: item.discount || '',
+      tax: item.tax || '',
       totalCost: item.totalCost || '',
       shopName: item.shopName || '',
       particulars: item.particulars || '',
@@ -152,7 +175,15 @@ export default function InventoryPage() {
   const handleSave = async (e) => {
     e.preventDefault(); setSaving(true); setError('');
     try {
-      const payload = { ...form, quantityPurchased: Number(form.quantityPurchased), unitPrice: Number(form.unitPrice), totalCost: Number(form.totalCost) };
+      const payload = {
+        ...form,
+        quantityPurchased: Number(form.quantityPurchased),
+        unitPrice: Number(form.unitPrice),
+        subtotal: Number(form.subtotal || 0),
+        discount: Number(form.discount || 0),
+        tax: Number(form.tax || 0),
+        totalCost: Number(form.totalCost)
+      };
       if (editItem) await itemsAPI.update(editItem._id, payload);
       else await itemsAPI.create(payload);
       setShowAddModal(false); fetchItems();
@@ -212,28 +243,96 @@ export default function InventoryPage() {
     }
   };
 
+  const recalculateFormCosts = (qty, price, discount, tax) => {
+    const subtotal = parseFloat((qty * price).toFixed(2)) || 0;
+    const taxableAmount = Math.max(0, subtotal - discount);
+    const totalCost = parseFloat((taxableAmount + tax).toFixed(2)) || 0;
+    return { subtotal: subtotal || '', totalCost: totalCost || '' };
+  };
+
   const handleQtyChange = (e) => {
     const val = e.target.value;
-    const qty = parseFloat(val);
+    const qty = parseFloat(val) || 0;
     setForm(prev => {
-      const next = { ...prev, quantityPurchased: val };
-      if (!isNaN(qty) && qty > 0 && prev.unitPrice) {
-        next.totalCost = (qty * parseFloat(prev.unitPrice)).toFixed(2);
-      } else if (!isNaN(qty) && qty > 0 && prev.totalCost) {
-        next.unitPrice = (parseFloat(prev.totalCost) / qty).toFixed(2);
-      }
-      return next;
+      const price = parseFloat(prev.unitPrice) || 0;
+      const discount = parseFloat(prev.discount) || 0;
+      const tax = parseFloat(prev.tax) || 0;
+      const calculated = recalculateFormCosts(qty, price, discount, tax);
+      return {
+        ...prev,
+        quantityPurchased: val,
+        subtotal: calculated.subtotal,
+        totalCost: calculated.totalCost
+      };
     });
   };
 
   const handleUnitPriceChange = (e) => {
     const val = e.target.value;
-    const price = parseFloat(val);
+    const price = parseFloat(val) || 0;
     setForm(prev => {
-      const next = { ...prev, unitPrice: val };
-      const qty = parseFloat(prev.quantityPurchased);
-      if (!isNaN(price) && !isNaN(qty)) {
-        next.totalCost = (qty * price).toFixed(2);
+      const qty = parseFloat(prev.quantityPurchased) || 0;
+      const discount = parseFloat(prev.discount) || 0;
+      const tax = parseFloat(prev.tax) || 0;
+      const calculated = recalculateFormCosts(qty, price, discount, tax);
+      return {
+        ...prev,
+        unitPrice: val,
+        subtotal: calculated.subtotal,
+        totalCost: calculated.totalCost
+      };
+    });
+  };
+
+  const handleDiscountChange = (e) => {
+    const val = e.target.value;
+    const discount = parseFloat(val) || 0;
+    setForm(prev => {
+      const qty = parseFloat(prev.quantityPurchased) || 0;
+      const price = parseFloat(prev.unitPrice) || 0;
+      const tax = parseFloat(prev.tax) || 0;
+      const calculated = recalculateFormCosts(qty, price, discount, tax);
+      return {
+        ...prev,
+        discount: val,
+        subtotal: calculated.subtotal,
+        totalCost: calculated.totalCost
+      };
+    });
+  };
+
+  const handleTaxChange = (e) => {
+    const val = e.target.value;
+    const tax = parseFloat(val) || 0;
+    setForm(prev => {
+      const qty = parseFloat(prev.quantityPurchased) || 0;
+      const price = parseFloat(prev.unitPrice) || 0;
+      const discount = parseFloat(prev.discount) || 0;
+      const calculated = recalculateFormCosts(qty, price, discount, tax);
+      return {
+        ...prev,
+        tax: val,
+        subtotal: calculated.subtotal,
+        totalCost: calculated.totalCost
+      };
+    });
+  };
+
+  const handleSubtotalChange = (e) => {
+    const val = e.target.value;
+    const subtotal = parseFloat(val) || 0;
+    setForm(prev => {
+      const qty = parseFloat(prev.quantityPurchased) || 0;
+      const discount = parseFloat(prev.discount) || 0;
+      const tax = parseFloat(prev.tax) || 0;
+      
+      const next = {
+        ...prev,
+        subtotal: val,
+        totalCost: parseFloat((Math.max(0, subtotal - discount) + tax).toFixed(2)) || ''
+      };
+      if (qty > 0) {
+        next.unitPrice = parseFloat((subtotal / qty).toFixed(2)) || '';
       }
       return next;
     });
@@ -241,12 +340,17 @@ export default function InventoryPage() {
 
   const handleTotalCostChange = (e) => {
     const val = e.target.value;
-    const total = parseFloat(val);
+    const total = parseFloat(val) || 0;
     setForm(prev => {
+      const qty = parseFloat(prev.quantityPurchased) || 0;
+      const discount = parseFloat(prev.discount) || 0;
+      const tax = parseFloat(prev.tax) || 0;
+      
       const next = { ...prev, totalCost: val };
-      const qty = parseFloat(prev.quantityPurchased);
-      if (!isNaN(total) && !isNaN(qty) && qty > 0) {
-        next.unitPrice = (total / qty).toFixed(2);
+      if (qty > 0) {
+        const rawUnitPrice = (total - tax + discount) / qty;
+        next.unitPrice = rawUnitPrice > 0 ? rawUnitPrice.toFixed(2) : '';
+        next.subtotal = rawUnitPrice > 0 ? (qty * rawUnitPrice).toFixed(2) : '';
       }
       return next;
     });
@@ -259,16 +363,24 @@ export default function InventoryPage() {
         
         const updated = { ...item, [field]: value };
         
-        // Auto calculations for totalCost/unitPrice when qty/price changes
-        if (field === 'quantityPurchased' || field === 'unitPrice') {
+        if (field === 'quantityPurchased' || field === 'unitPrice' || field === 'discount' || field === 'tax') {
           const qty = parseFloat(field === 'quantityPurchased' ? value : item.quantityPurchased) || 0;
           const price = parseFloat(field === 'unitPrice' ? value : item.unitPrice) || 0;
-          updated.totalCost = parseFloat((qty * price).toFixed(2));
+          const discount = parseFloat(field === 'discount' ? value : item.discount) || 0;
+          const tax = parseFloat(field === 'tax' ? value : item.tax) || 0;
+          
+          updated.subtotal = parseFloat((qty * price).toFixed(2)) || 0;
+          const taxableAmount = Math.max(0, updated.subtotal - discount);
+          updated.totalCost = parseFloat((taxableAmount + tax).toFixed(2)) || 0;
         } else if (field === 'totalCost') {
           const qty = parseFloat(item.quantityPurchased) || 0;
+          const discount = parseFloat(item.discount) || 0;
+          const tax = parseFloat(item.tax) || 0;
           const cost = parseFloat(value) || 0;
           if (qty > 0) {
-            updated.unitPrice = parseFloat((cost / qty).toFixed(2));
+            const rawUnitPrice = (cost - tax + discount) / qty;
+            updated.unitPrice = rawUnitPrice > 0 ? parseFloat(rawUnitPrice.toFixed(2)) : 0;
+            updated.subtotal = parseFloat((qty * updated.unitPrice).toFixed(2)) || 0;
           }
         }
         
@@ -292,6 +404,9 @@ export default function InventoryPage() {
         quantityPurchased: 1,
         uom: 'Nos',
         unitPrice: 0,
+        subtotal: 0,
+        discount: 0,
+        tax: 0,
         totalCost: 0,
         particulars: 'COLLEGE PURPOSE',
         lowStockThreshold: 5
@@ -498,7 +613,7 @@ export default function InventoryPage() {
     doc.text(`Generated on: ${new Date().toLocaleString('en-IN')}`, 14, 30);
     doc.text(`Total Items: ${items.length}`, 14, 36);
 
-    const tableColumn = ["Category", "Item Name", "Company", "Purchase Date", "Purchased QTY", "Unit Price", "Total Cost", "Remaining Stock"];
+    const tableColumn = ["Category", "Item Name", "Company", "Purchase Date", "Purchased QTY", "Unit Price (Rs.)", "Subtotal (Rs.)", "Discount (Rs.)", "Tax (Rs.)", "Total Cost (Rs.)", "Remaining Stock"];
     const tableRows = [];
 
     items.forEach(item => {
@@ -509,8 +624,11 @@ export default function InventoryPage() {
         item.company || '-',
         item.dateOfPurchase ? new Date(item.dateOfPurchase).toLocaleDateString('en-IN') : '-',
         item.quantityPurchased?.toLocaleString() ?? '0',
-        item.unitPrice ? `₹${item.unitPrice.toLocaleString('en-IN')}` : '-',
-        item.totalCost ? `₹${item.totalCost.toLocaleString('en-IN')}` : '-',
+        item.unitPrice ? item.unitPrice.toLocaleString('en-IN') : '-',
+        item.subtotal ? item.subtotal.toLocaleString('en-IN') : '-',
+        item.discount ? item.discount.toLocaleString('en-IN') : '-',
+        item.tax ? item.tax.toLocaleString('en-IN') : '0',
+        item.totalCost ? item.totalCost.toLocaleString('en-IN') : '-',
         `${remaining} / ${item.quantityPurchased || 0}`
       ]);
     });
@@ -520,7 +638,7 @@ export default function InventoryPage() {
       body: tableRows,
       startY: 44,
       theme: 'striped',
-      styles: { fontSize: 8, cellPadding: 3 },
+      styles: { fontSize: 7, cellPadding: 2 },
       headStyles: { fillColor: [249, 115, 22], textColor: 255, fontStyle: 'bold' },
       alternateRowStyles: { fillColor: [245, 245, 245] }
     });
@@ -535,12 +653,16 @@ export default function InventoryPage() {
       quantityPurchased: 'Total Purchased',
       quantityRemaining: 'Current Stock',
       unitPrice: 'Unit Price',
+      subtotal: 'Subtotal',
+      discount: 'Discount',
+      tax: 'Tax (₹)',
       totalCost: 'Total Value',
       company: 'Vendor/Company',
       dateOfPurchase: 'Purchase Date'
     };
     const formattedData = items.map(item => ({
       ...item,
+      category: item.segment || 'OTHER',
       dateOfPurchase: item.dateOfPurchase ? new Date(item.dateOfPurchase).toLocaleDateString('en-IN') : '—'
     }));
     exportToCSV(formattedData, 'inventory_export.csv', headersMap);
@@ -612,7 +734,15 @@ export default function InventoryPage() {
                 {items.map(item => (
                   <tr key={item._id}>
                     <td><span className="badge badge-default" style={{ fontSize: 10 }}>{item.segment || 'OTHER'}</span></td>
-                    <td style={{ fontWeight: 600, fontSize: 13 }}>{item.itemName}</td>
+                    <td style={{ fontWeight: 600, fontSize: 13 }}>
+                      <span 
+                        style={{ cursor: 'pointer', color: 'var(--accent)', textDecoration: 'underline' }} 
+                        onClick={() => handleShowDetails(item)}
+                        title="Click to view details, tax, and distributions"
+                      >
+                        {item.itemName}
+                      </span>
+                    </td>
                     <td style={{ color: 'var(--text2)', fontSize: 12 }}>
                       {item.dateOfPurchase ? new Date(item.dateOfPurchase).toLocaleDateString('en-IN') : '—'}
                     </td>
@@ -938,7 +1068,7 @@ export default function InventoryPage() {
                     <input className="form-control" placeholder="e.g. 2338" value={form.billNo} onChange={e => setForm({ ...form, billNo: e.target.value })} />
                   </div>
                 </div>
-                {/* Row 3: UOM + QTY + Unit Price + Cost (auto) */}
+                {/* Row 3: UOM + QTY + Unit Price */}
                 <div className="form-row">
                   <div className="form-group">
                     <label className="form-label">UOM (Unit of Material)</label>
@@ -953,6 +1083,21 @@ export default function InventoryPage() {
                   <div className="form-group">
                     <label className="form-label">Unit Price (₹)</label>
                     <input type="number" className="form-control" placeholder="0.00" min="0" step="any" value={form.unitPrice} onChange={handleUnitPriceChange} />
+                  </div>
+                </div>
+                {/* New Row: Subtotal + Discount + Tax + Cost (auto) */}
+                <div className="form-row">
+                  <div className="form-group">
+                    <label className="form-label">Subtotal (₹)</label>
+                    <input type="number" className="form-control" placeholder="0.00" min="0" step="any" value={form.subtotal} onChange={handleSubtotalChange} />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Discount (₹)</label>
+                    <input type="number" className="form-control" placeholder="0.00" min="0" step="any" value={form.discount} onChange={handleDiscountChange} />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Tax (₹)</label>
+                    <input type="number" className="form-control" placeholder="0.00" min="0" step="any" value={form.tax} onChange={handleTaxChange} />
                   </div>
                   <div className="form-group">
                     <label className="form-label">Cost of All Units (₹)</label>
@@ -1072,6 +1217,126 @@ export default function InventoryPage() {
             setTimeout(() => setSuccess(''), 4000);
           }}
         />
+      )}
+
+      {/* Item Details View Modal */}
+      {showDetailsModal && selectedItemDetails && (
+        <div className="modal-overlay" onClick={e => e.target === e.currentTarget && setShowDetailsModal(false)}>
+          <div className="modal" style={{ maxWidth: 650, maxHeight: '92vh', overflowY: 'auto' }}>
+            <div className="modal-header" style={{ borderBottom: '1px solid var(--border)', paddingBottom: 12 }}>
+              <h3 className="modal-title">📋 Item Detailed View</h3>
+              <button className="modal-close" onClick={() => setShowDetailsModal(false)}>✕</button>
+            </div>
+            
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 20, marginTop: 15 }}>
+              
+              {/* Header Info */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: 18, fontFamily: 'var(--font-heading)', color: 'var(--text)' }}>{selectedItemDetails.itemName}</h2>
+                  <p style={{ color: 'var(--text2)', fontSize: 12, marginTop: 4 }}>Bill No: {selectedItemDetails.billNo || '—'} | Date: {selectedItemDetails.dateOfPurchase ? new Date(selectedItemDetails.dateOfPurchase).toLocaleDateString('en-IN') : '—'}</p>
+                </div>
+                <span className="badge badge-default" style={{ fontSize: 10, padding: '4px 10px', textTransform: 'uppercase' }}>{selectedItemDetails.segment || 'OTHER'}</span>
+              </div>
+              
+              {/* Stock health & remaining quantity */}
+              <div style={{ padding: '16px 20px', background: 'var(--surface2)', borderRadius: 12, border: '1px solid var(--border)' }}>
+                <h4 style={{ margin: '0 0 10px 0', fontSize: 13, fontFamily: 'var(--font-heading)', color: 'var(--text)' }}>📦 Stock Status</h4>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10, fontSize: 12, color: 'var(--text2)' }}>
+                  <span>Purchased Quantity: <strong>{selectedItemDetails.quantityPurchased} {selectedItemDetails.uom}</strong></span>
+                  <span>Remaining in Stock: <strong>{selectedItemDetails.quantityRemaining ?? selectedItemDetails.quantityPurchased} {selectedItemDetails.uom}</strong></span>
+                </div>
+                <StockBar 
+                  purchased={selectedItemDetails.quantityPurchased || 0}
+                  remaining={selectedItemDetails.quantityRemaining ?? selectedItemDetails.quantityPurchased ?? 0}
+                  distributed={selectedItemDetails.quantityDistributed || 0}
+                />
+              </div>
+
+              {/* Price rates and subtotals */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16 }}>
+                <div style={{ padding: 14, background: 'var(--surface2)', borderRadius: 10, border: '1px solid var(--border)' }}>
+                  <h4 style={{ margin: '0 0 10px 0', fontSize: 11, color: 'var(--text2)', textTransform: 'uppercase', fontWeight: 700 }}>💰 Purchase Cost</h4>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span>Unit Cost:</span>
+                      <strong>₹{selectedItemDetails.unitPrice?.toLocaleString('en-IN') || '0.00'}</strong>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px dashed var(--border)', paddingTop: 6 }}>
+                      <span>Subtotal:</span>
+                      <strong>₹{selectedItemDetails.subtotal?.toLocaleString('en-IN') || (selectedItemDetails.quantityPurchased * selectedItemDetails.unitPrice).toLocaleString('en-IN')}</strong>
+                    </div>
+                  </div>
+                </div>
+                
+                <div style={{ padding: 14, background: 'var(--surface2)', borderRadius: 10, border: '1px solid var(--border)' }}>
+                  <h4 style={{ margin: '0 0 10px 0', fontSize: 11, color: 'var(--text2)', textTransform: 'uppercase', fontWeight: 700 }}>🏷️ Tax & Discounts</h4>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span>Discount (Flat):</span>
+                      <strong style={{ color: '#ef4444' }}>- ₹{selectedItemDetails.discount?.toLocaleString('en-IN') || '0.00'}</strong>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px dashed var(--border)', paddingTop: 6 }}>
+                      <span>Tax (GST):</span>
+                      <strong>₹{selectedItemDetails.tax?.toLocaleString('en-IN') || '0.00'}</strong>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Final Cost banner */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 18px', background: 'rgba(249,115,22,0.06)', border: '1px solid rgba(249,115,22,0.18)', borderRadius: 10 }}>
+                <span style={{ fontSize: 13, fontWeight: 600 }}>Total Final Cost (All Units):</span>
+                <span style={{ fontSize: 18, fontWeight: 800, color: '#f97316' }}>₹{selectedItemDetails.totalCost?.toLocaleString('en-IN') || '0.00'}</span>
+              </div>
+
+              {/* General Metadata */}
+              <div style={{ padding: 14, border: '1px solid var(--border)', borderRadius: 10, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px 16px', fontSize: 13 }}>
+                <div>🏬 Shop Name: <strong>{selectedItemDetails.shopName || '—'}</strong></div>
+                <div>🏷️ Asset Type: <strong>{selectedItemDetails.assetType || 'Consumable'}</strong></div>
+                <div style={{ gridColumn: 'span 2', borderTop: '1px solid var(--border)', paddingTop: 6, marginTop: 4 }}>📝 Particulars: <strong>{selectedItemDetails.particulars || '—'}</strong></div>
+              </div>
+
+              {/* Distributions Logs */}
+              <div>
+                <h4 style={{ margin: '0 0 10px 0', fontSize: 13, fontFamily: 'var(--font-heading)', color: 'var(--text)' }}>🚚 Distribution Log</h4>
+                {loadingDetails ? (
+                  <p style={{ fontSize: 12, color: 'var(--text2)', textAlign: 'center', padding: '10px 0' }}>Loading distribution logs...</p>
+                ) : itemDistributions.length === 0 ? (
+                  <p style={{ fontSize: 12, color: 'var(--text2)', fontStyle: 'italic', textAlign: 'center', padding: '10px 0' }}>No distributions recorded for this item yet.</p>
+                ) : (
+                  <div style={{ maxHeight: 150, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
+                    <table>
+                      <thead style={{ background: 'var(--surface2)', position: 'sticky', top: 0, zIndex: 1 }}>
+                        <tr>
+                          <th>Date</th>
+                          <th>Qty Distributed</th>
+                          <th>Department</th>
+                          <th>Handover Person</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {itemDistributions.map(dist => (
+                          <tr key={dist._id}>
+                            <td>{new Date(dist.dateOfDistribution).toLocaleDateString('en-IN')}</td>
+                            <td style={{ fontWeight: 700 }}>{dist.quantityDistributed} {dist.uom || 'Nos'}</td>
+                            <td>{dist.distributedToDepartment}</td>
+                            <td style={{ color: 'var(--text)' }}>{dist.distributedTo || '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+            </div>
+            
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 20, borderTop: '1px solid var(--border)', paddingTop: 14 }}>
+              <button className="btn btn-secondary" onClick={() => setShowDetailsModal(false)}>Close View</button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
