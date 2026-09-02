@@ -10,6 +10,14 @@ import { COLLEGE_NAME } from '../config/logo';
 
 const PALETTE = ['#f97316','#3b82f6','#22c55e','#a855f7','#ec4899','#f59e0b','#06b6d4','#84cc16','#ef4444','#10b981'];
 
+const fmtQty = (n) => {
+  if (!n && n !== 0) return '0';
+  if (n >= 1e7) return `${(n/1e7).toFixed(1)}Cr`;
+  if (n >= 1e5) return `${(n/1e5).toFixed(1)}L`;
+  if (n >= 1e3) return `${(n/1e3).toFixed(1)}K`;
+  return `${Number(n).toLocaleString('en-IN')}`;
+};
+
 export default function DistributionsPage() {
   const { user } = useAuth();
   const [distributions, setDistributions] = useState([]);
@@ -241,14 +249,15 @@ export default function DistributionsPage() {
       {!loading && distributions.length > 0 && (
         <div className="card" style={{ marginBottom: 24, padding: '20px 24px' }}>
           <h3 className="heading" style={{ fontSize: 16, marginBottom: 16 }}>📊 Department Distribution Quantities</h3>
-          <div style={{ width: '100%', height: 260 }}>
+          <div style={{ width: '100%', height: 280 }}>
             <ResponsiveContainer>
-              <BarChart data={deptData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <XAxis dataKey="name" stroke="var(--text3)" fontSize={11} tickLine={false} />
-                <YAxis stroke="var(--text3)" fontSize={11} tickLine={false} />
+              <BarChart data={deptData} margin={{ top: 10, right: 16, left: 16, bottom: 40 }}>
+                <XAxis dataKey="name" stroke="var(--text3)" fontSize={11} tickLine={false} angle={-30} textAnchor="end" interval={0} />
+                <YAxis stroke="var(--text3)" fontSize={11} tickLine={false} tickFormatter={fmtQty} width={64} />
                 <Tooltip 
+                  formatter={(val) => [Number(val).toLocaleString('en-IN'), 'Units Distributed']}
                   contentStyle={{ background: 'var(--surface)', borderColor: 'var(--border)', borderRadius: 'var(--radius)', color: 'var(--text)' }}
-                  labelStyle={{ fontWeight: 'bold' }}
+                  labelStyle={{ fontWeight: 'bold', color: 'var(--text)' }}
                 />
                 <Bar dataKey="quantity" fill="var(--accent)" radius={[4, 4, 0, 0]}>
                   {deptData.map((entry, index) => (
@@ -276,7 +285,7 @@ export default function DistributionsPage() {
             <table>
               <thead>
                 <tr>
-                  <th>Item Name</th>
+                  <th className="sticky-col-single">Item Name</th>
                   <th>Category</th>
                   <th>Qty</th>
                   <th>UOM</th>
@@ -291,7 +300,7 @@ export default function DistributionsPage() {
               <tbody>
                 {distributions.map(d => (
                   <tr key={d._id}>
-                    <td style={{ fontWeight: 600 }}>{d.item?.itemName || '—'}</td>
+                    <td className="sticky-col-single" style={{ fontWeight: 600 }}>{d.item?.itemName || '—'}</td>
                     <td><span className="badge badge-default">{d.item?.category}</span></td>
                     <td style={{ fontWeight: 700, color: 'var(--accent)' }}>{d.quantityDistributed}</td>
                     <td>{d.uom || d.item?.uom || '—'}</td>

@@ -725,7 +725,7 @@ export default function InventoryPage() {
 
       {/* TABLE — Exact Excel columns */}
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-        <div style={{ overflowX: 'auto' }}>
+        <div className="table-wrap">
           {loading ? (
             <div className="empty-state"><p>Loading…</p></div>
           ) : items.length === 0 ? (
@@ -738,8 +738,8 @@ export default function InventoryPage() {
             <table>
               <thead>
                 <tr>
-                  <th>Segment</th>
-                  <th>Item Name</th>
+                  <th className="sticky-col-1">Segment</th>
+                  <th className="sticky-col-2">Item Name</th>
                   <th>Date of Purchase</th>
                   <th>Purchased-Item Company</th>
                   <th>Bill / Invoice No</th>
@@ -756,8 +756,8 @@ export default function InventoryPage() {
               <tbody>
                 {items.map(item => (
                   <tr key={item._id}>
-                    <td><span className="badge badge-default" style={{ fontSize: 10 }}>{item.segment || 'OTHER'}</span></td>
-                    <td style={{ fontWeight: 600, fontSize: 13 }}>
+                    <td className="sticky-col-1"><span className="badge badge-default" style={{ fontSize: 10 }}>{item.segment || 'OTHER'}</span></td>
+                    <td className="sticky-col-2" style={{ fontWeight: 600, fontSize: 13 }}>
                       <span 
                         style={{ cursor: 'pointer', color: 'var(--accent)', textDecoration: 'underline' }} 
                         onClick={() => handleShowDetails(item)}
