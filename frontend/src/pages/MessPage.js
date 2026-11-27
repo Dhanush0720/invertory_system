@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { messAPI } from '../api';
+import { messAPI, masterAPI, opsAPI } from '../api';
 import MessExcelImportModal from '../components/MessExcelImportModal';
 import { useAuth } from '../context/AuthContext';
 
@@ -287,8 +287,15 @@ function StockCatalogTab() {
     uom: 'Kg',
     threshold: '10',
     costPerUnit: '',
-    varianceReason: ''
+    varianceReason: '',
+    aliases: '', unitWeightKg: '', vendor: '', leadTimeDays: '2', thresholdMode: 'auto'
   });
+  const [vendors, setVendors] = useState([]);
+  const [reorder, setReorder] = useState({});
+  useEffect(() => {
+    masterAPI.getAll('vendors').then(r => setVendors(r.data)).catch(() => {});
+    opsAPI.stockStatus().then(r => setReorder(Object.fromEntries(r.data.map(x => [x._id, x.reorderPoint])))).catch(() => {});
+  }, []);
 
   const loadItems = useCallback(async () => {
     setLoading(true);
@@ -308,7 +315,11 @@ function StockCatalogTab() {
         ...form,
         quantity: Number(form.quantity),
         threshold: Number(form.threshold),
-        costPerUnit: Number(form.costPerUnit || 0)
+        costPerUnit: Number(form.costPerUnit || 0),
+        aliases: String(form.aliases || '').split(',').map(x => x.trim()).filter(Boolean),
+        unitWeightKg: form.unitWeightKg ? Number(form.unitWeightKg) : undefined,
+        vendor: form.vendor || null,
+        leadTimeDays: Number(form.leadTimeDays || 2)
       };
 
       if (editingItem) {
@@ -318,7 +329,7 @@ function StockCatalogTab() {
       }
       setShowForm(false);
       setEditingItem(null);
-      setForm({ name: '', nameTelugu: '', category: 'GROCERY', quantity: '', uom: 'Kg', threshold: '10', costPerUnit: '', varianceReason: '' });
+      setForm({ name: '', nameTelugu: '', category: 'GROCERY', quantity: '', uom: 'Kg', threshold: '10', costPerUnit: '', varianceReason: '', aliases: '', unitWeightKg: '', vendor: '', leadTimeDays: '2', thresholdMode: 'auto' });
       loadItems();
     } catch (e) {
       alert(e.response?.data?.message || 'Error saving item');
@@ -335,7 +346,12 @@ function StockCatalogTab() {
       uom: item.uom,
       threshold: item.threshold,
       costPerUnit: item.costPerUnit || '',
-      varianceReason: ''
+      varianceReason: '',
+      aliases: (item.aliases || []).join(', '),
+      unitWeightKg: item.unitWeightKg || '',
+      vendor: item.vendor?._id || item.vendor || '',
+      leadTimeDays: item.leadTimeDays ?? 2,
+      thresholdMode: item.thresholdMode || 'auto'
     });
     setShowForm(true);
   };
@@ -402,7 +418,7 @@ function StockCatalogTab() {
           <button style={btnPrimary} onClick={() => {
             setShowForm(!showForm);
             setEditingItem(null);
-            setForm({ name: '', nameTelugu: '', category: 'GROCERY', quantity: '', uom: 'Kg', threshold: '10', costPerUnit: '' });
+            setForm({ name: '', nameTelugu: '', category: 'GROCERY', quantity: '', uom: 'Kg', threshold: '10', costPerUnit: '', aliases: '', unitWeightKg: '', vendor: '', leadTimeDays: '2', thresholdMode: 'auto' });
           }}>
             {showForm ? '✕ Cancel' : '＋ Add Item'}
           </button>
@@ -490,7 +506,25 @@ function StockCatalogTab() {
             <div><label style={labelStyle}>Quantity</label><input style={inputStyle} required type="number" min="0" value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })} /></div>
             <div><label style={labelStyle}>Unit</label><select style={selectStyle} value={form.uom} onChange={e => setForm({ ...form, uom: e.target.value })}>{UOM_OPTIONS.map(u => <option key={u} value={u}>{u}</option>)}</select></div>
             {user?.role !== 'mess_staff' && (
-              <div><label style={labelStyle}>Low Stock Threshold</label><input style={inputStyle} type="number" min="0" value={form.threshold} onChange={e => setForm({ ...form, threshold: e.target.value })} /></div>
+              <div><label style={labelStyle}>Reorder point ({form.thresholdMode === 'auto' ? 'fallback' : 'manual'})</label><input style={inputStyle} type="number" min="0" value={form.threshold} onChange={e => setForm({ ...form, threshold: e.target.value })} /></div>
+            )}
+            {user?.role !== 'mess_staff' && (
+              <div><label style={labelStyle}>Reorder point mode</label>
+                <select style={selectStyle} value={form.thresholdMode} onChange={e => setForm({ ...form, thresholdMode: e.target.value })}>
+                  <option value="auto">Automatic (daily usage × lead time)</option>
+                  <option value="manual">Manual (use the number above)</option>
+                </select></div>
+            )}
+            {user?.role !== 'mess_staff' && form.thresholdMode === 'auto' && (
+              <div><label style={labelStyle}>Supplier lead time (days)</label><input style={inputStyle} type="number" min="0" value={form.leadTimeDays} onChange={e => setForm({ ...form, leadTimeDays: e.target.value })} /></div>
+            )}
+            <div><label style={labelStyle}>Supplier</label>
+              <select style={selectStyle} value={form.vendor} onChange={e => setForm({ ...form, vendor: e.target.value })}>
+                <option value="">None</option>{vendors.map(v => <option key={v._id} value={v._id}>{v.name}</option>)}
+              </select></div>
+            <div><label style={labelStyle}>Other names (comma separated)</label><input style={inputStyle} value={form.aliases} onChange={e => setForm({ ...form, aliases: e.target.value })} placeholder="e.g. tomatoes, tamata" /></div>
+            {['Pack', 'Bag', 'Nos'].includes(form.uom) && (
+              <div><label style={labelStyle}>Kg per {form.uom}</label><input style={inputStyle} type="number" min="0" step="any" value={form.unitWeightKg} onChange={e => setForm({ ...form, unitWeightKg: e.target.value })} placeholder="e.g. 0.5" /></div>
             )}
             <div><label style={labelStyle}>Cost/Unit (₹)</label><input style={inputStyle} type="number" min="0" value={form.costPerUnit} onChange={e => setForm({ ...form, costPerUnit: e.target.value })} /></div>
             {editingItem && Number(form.quantity) !== Number(editingItem.quantity) && (
@@ -553,7 +587,7 @@ function StockCatalogTab() {
                   <td style={{ padding: '12px 16px', color: 'var(--text3)' }}>{item.uom}</td>
                   {user?.role !== 'mess_staff' && <td style={{ padding: '12px 16px', color: 'var(--text2)' }}>₹{item.costPerUnit}</td>}
                   {user?.role !== 'mess_staff' && <td style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--text)' }}>₹{(item.quantity * item.costPerUnit).toLocaleString('en-IN')}</td>}
-                  {user?.role !== 'mess_staff' && <td style={{ padding: '12px 16px' }}><StockBadge quantity={item.quantity} threshold={item.threshold} /></td>}
+                  {user?.role !== 'mess_staff' && <td style={{ padding: '12px 16px' }}><StockBadge quantity={item.quantity} threshold={reorder[item._id] ?? item.threshold} /></td>}
                   {((can('edit') && user?.role !== 'mess_staff') || (can('delete') && user?.role !== 'mess_staff')) && (
                     <td style={{ padding: '12px 16px' }}>
                       <div style={{ display: 'flex', gap: 6 }}>

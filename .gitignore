@@ -17,3 +17,7 @@ backend/PyWhatKit_DB.txt
 
 .DS_Store
 Thumbs.db
+
+# Backups
+version_4_backup/
+version_5_backup*/

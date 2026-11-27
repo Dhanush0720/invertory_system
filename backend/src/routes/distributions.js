@@ -62,29 +62,36 @@ router.post('/', protect, authorize('admin', 'staff'), async (req, res) => {
       }
     }
 
-
-    // Check available stock
-    const distResult = await Distribution.aggregate([
-      { $match: { item: item._id } },
-      { $group: { _id: null, total: { $sum: '$quantityDistributed' } } }
-    ]);
-    const alreadyDistributed = distResult[0]?.total || 0;
-    const remaining = (item.quantityPurchased || 0) - alreadyDistributed;
-
-    if (requestedQty > remaining) {
-      return res.status(400).json({
-        message: `Cannot distribute ${requestedQty}. Only ${remaining} units available.`
-      });
+    // Make sure the cached remaining-stock field exists (older/imported items may not have it)
+    if (item.quantityRemaining === undefined || item.quantityRemaining === null) {
+      const agg = await Distribution.aggregate([
+        { $match: { item: item._id } },
+        { $group: { _id: null, total: { $sum: '$quantityDistributed' } } }
+      ]);
+      await Item.updateOne(
+        { _id: item._id, quantityRemaining: null },
+        { $set: { quantityRemaining: (item.quantityPurchased || 0) - (agg[0]?.total || 0) } }
+      );
     }
 
-    // Update cached stock remaining in the Item document
-    item.quantityRemaining = (item.quantityRemaining !== undefined ? item.quantityRemaining : remaining) - requestedQty;
-    await item.save();
+    // Atomic decrement: succeeds only if enough stock is still available (no check-then-write race)
+    const updated = await Item.findOneAndUpdate(
+      { _id: item._id, quantityRemaining: { $gte: requestedQty } },
+      { $inc: { quantityRemaining: -requestedQty } },
+      { new: true }
+    );
+    if (!updated) {
+      const cur = await Item.findById(item._id).select('quantityRemaining');
+      return res.status(400).json({ message: `Cannot distribute ${requestedQty}. Only ${cur?.quantityRemaining ?? 0} units available.` });
+    }
 
-    const distribution = await Distribution.create({
-      ...payload,
-      distributedBy: req.user._id
-    });
+    let distribution;
+    try {
+      distribution = await Distribution.create({ ...payload, distributedBy: req.user._id });
+    } catch (e) {
+      await Item.updateOne({ _id: item._id }, { $inc: { quantityRemaining: requestedQty } }); // put the stock back
+      throw e;
+    }
 
     await AuditLog.create({
       item: item._id,
@@ -93,14 +100,10 @@ router.post('/', protect, authorize('admin', 'staff'), async (req, res) => {
       notes: `Distributed ${requestedQty} units to ${payload.distributedToDepartment}`
     });
 
-    // Calculate updated remaining stock to trigger real-time WhatsApp low stock alerts
-    const newRemaining = remaining - requestedQty;
+    const newRemaining = updated.quantityRemaining;
     const threshold = item.lowStockThreshold !== undefined ? item.lowStockThreshold : 5;
     if (newRemaining <= threshold) {
-      const { triggerWhatsAppNotification } = require('../utils/whatsappHelper');
-      triggerWhatsAppNotification(item.itemName, newRemaining, threshold).catch(e => {
-        console.error('Failed to trigger WhatsApp alert:', e);
-      });
+      require('../services/alertEngine').runStockCheck().catch((e) => console.error('stock check failed:', e.message));
     }
 
     const populated = await distribution.populate('item', 'itemName category');
@@ -110,18 +113,13 @@ router.post('/', protect, authorize('admin', 'staff'), async (req, res) => {
   }
 });
 
-// DELETE /api/distributions/:id — admin only
 router.delete('/:id', protect, authorize('admin'), async (req, res) => {
   try {
     const dist = await Distribution.findById(req.params.id);
     if (!dist) return res.status(404).json({ message: 'Distribution record not found' });
 
     // Restore cached remaining stock on deletion
-    const item = await Item.findById(dist.item);
-    if (item) {
-      item.quantityRemaining = (item.quantityRemaining !== undefined ? item.quantityRemaining : item.quantityPurchased) + dist.quantityDistributed;
-      await item.save();
-    }
+    await Item.updateOne({ _id: dist.item, quantityRemaining: { $ne: null } }, { $inc: { quantityRemaining: dist.quantityDistributed } });
 
     await dist.deleteOne();
 
@@ -154,11 +152,7 @@ router.post('/:id/return', protect, authorize('admin', 'staff'), async (req, res
     }
 
     // Restore cached remaining stock in the Item document
-    const item = await Item.findById(dist.item);
-    if (item) {
-      item.quantityRemaining = (item.quantityRemaining !== undefined ? item.quantityRemaining : item.quantityPurchased) + returnQty;
-      await item.save();
-    }
+    await Item.updateOne({ _id: dist.item, quantityRemaining: { $ne: null } }, { $inc: { quantityRemaining: returnQty } });
 
     dist.quantityDistributed -= returnQty;
     dist.remarks = `${dist.remarks ? dist.remarks + ' | ' : ''}Returned ${returnQty} units on ${new Date().toLocaleDateString('en-IN')}`;

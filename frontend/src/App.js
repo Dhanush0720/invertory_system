@@ -1,17 +1,25 @@
 import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { LangProvider } from './i18n';
+import { ToastProvider } from './components/ui';
 import Layout from './components/Layout';
 import LoginPage from './pages/LoginPage'; // Keep login eager — users hit this first
 
-// Lazy-load all authenticated pages — slashes initial JS bundle by ~60%
-const Dashboard         = lazy(() => import('./pages/Dashboard'));
-const InventoryPage     = lazy(() => import('./pages/InventoryPage'));
+// Lazy-load all authenticated pages: keeps the first load small
+const TodayPage        = lazy(() => import('./pages/TodayPage'));
+const Dashboard        = lazy(() => import('./pages/Dashboard'));
+const InventoryPage    = lazy(() => import('./pages/InventoryPage'));
 const DistributionsPage = lazy(() => import('./pages/DistributionsPage'));
-const UsersPage         = lazy(() => import('./pages/UsersPage'));
-const MasterDataPage    = lazy(() => import('./pages/MasterDataPage'));
-const AuditLogsPage     = lazy(() => import('./pages/AuditLogsPage'));
-const MessPage          = lazy(() => import('./pages/MessPage'));
+const UsersPage        = lazy(() => import('./pages/UsersPage'));
+const MasterDataPage   = lazy(() => import('./pages/MasterDataPage'));
+const AuditLogsPage    = lazy(() => import('./pages/AuditLogsPage'));
+const MessPage         = lazy(() => import('./pages/MessPage'));
+const StaffPage        = lazy(() => import('./pages/StaffPage'));
+const OrdersPage       = lazy(() => import('./pages/OrdersPage'));
+const InboxPage        = lazy(() => import('./pages/InboxPage'));
+const QuickEntryPage   = lazy(() => import('./pages/QuickEntryPage'));
+const StockCountPage   = lazy(() => import('./pages/StockCountPage'));
 
 function PageLoader() {
   return (
@@ -30,46 +38,39 @@ const PrivateRoute = ({ children, adminOnly }) => {
   return children;
 };
 
+const page = (Component, props = {}) => <Suspense fallback={<PageLoader />}><Component {...props} /></Suspense>;
+const adminPage = (Component) => <PrivateRoute adminOnly>{page(Component)}</PrivateRoute>;
+
 function App() {
   return (
-    <AuthProvider>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/reset-password/:token" element={<LoginPage />} />
-          <Route path="/" element={<PrivateRoute><Layout /></PrivateRoute>}>
-            <Route index element={
-              <Suspense fallback={<PageLoader />}><Dashboard /></Suspense>
-            } />
-            <Route path="inventory" element={
-              <Suspense fallback={<PageLoader />}><InventoryPage /></Suspense>
-            } />
-            <Route path="distributions" element={
-              <Suspense fallback={<PageLoader />}><DistributionsPage /></Suspense>
-            } />
-            <Route path="mess" element={
-              <Suspense fallback={<PageLoader />}><MessPage /></Suspense>
-            } />
-            <Route path="users" element={
-              <PrivateRoute adminOnly>
-                <Suspense fallback={<PageLoader />}><UsersPage /></Suspense>
-              </PrivateRoute>
-            } />
-            <Route path="master" element={
-              <PrivateRoute adminOnly>
-                <Suspense fallback={<PageLoader />}><MasterDataPage /></Suspense>
-              </PrivateRoute>
-            } />
-            <Route path="audit-logs" element={
-              <PrivateRoute adminOnly>
-                <Suspense fallback={<PageLoader />}><AuditLogsPage /></Suspense>
-              </PrivateRoute>
-            } />
-          </Route>
-          <Route path="*" element={<Navigate to="/" />} />
-        </Routes>
-      </BrowserRouter>
-    </AuthProvider>
+    <LangProvider>
+      <ToastProvider>
+        <AuthProvider>
+          <BrowserRouter>
+            <Routes>
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/reset-password/:token" element={<LoginPage />} />
+              <Route path="/" element={<PrivateRoute><Layout /></PrivateRoute>}>
+                <Route index element={page(TodayPage)} />
+                <Route path="dashboard" element={page(Dashboard)} />
+                <Route path="staff" element={page(StaffPage)} />
+                <Route path="orders" element={page(OrdersPage)} />
+                <Route path="inbox" element={page(InboxPage)} />
+                <Route path="quick-entry" element={page(QuickEntryPage)} />
+                <Route path="stock-count" element={page(StockCountPage)} />
+                <Route path="inventory" element={page(InventoryPage)} />
+                <Route path="distributions" element={page(DistributionsPage)} />
+                <Route path="mess" element={page(MessPage)} />
+                <Route path="users" element={adminPage(UsersPage)} />
+                <Route path="master" element={adminPage(MasterDataPage)} />
+                <Route path="audit-logs" element={adminPage(AuditLogsPage)} />
+              </Route>
+              <Route path="*" element={<Navigate to="/" />} />
+            </Routes>
+          </BrowserRouter>
+        </AuthProvider>
+      </ToastProvider>
+    </LangProvider>
   );
 }
 

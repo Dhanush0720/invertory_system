@@ -3,7 +3,7 @@ const mongoose = require('mongoose');
 const distributionSchema = new mongoose.Schema({
   item: { type: mongoose.Schema.Types.ObjectId, ref: 'Item', required: true },
   uom: { type: String, trim: true },
-  quantityDistributed: { type: Number, required: true, min: 1 },
+  quantityDistributed: { type: Number, required: true, validate: { validator: (v) => Number.isFinite(v) && v > 0, message: "Quantity must be greater than 0" } },
   dateOfDistribution: { type: Date, required: true },
   distributedToDepartment: { type: String, required: true, trim: true },
   distributedTo: { type: String, trim: true },

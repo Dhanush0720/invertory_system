@@ -79,6 +79,112 @@ export default function InventoryPage() {
   const [scannedItems, setScannedItems] = useState(null);
   const [scannedInvoiceMeta, setScannedInvoiceMeta] = useState({ billNo: '', shopName: '', dateOfPurchase: '' });
 
+  // Bulk Actions State
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [showBulkDistModal, setShowBulkDistModal] = useState(false);
+  const [bulkDistDept, setBulkDistDept] = useState('');
+  const [bulkDistAuthBy, setBulkDistAuthBy] = useState('');
+  const [bulkDistRemarks, setBulkDistRemarks] = useState('');
+  const [bulkDistDate, setBulkDistDate] = useState(new Date().toISOString().slice(0, 10));
+  const [bulkQuantities, setBulkQuantities] = useState({});
+
+  const toggleSelect = (id) => {
+    setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+  };
+
+  const toggleSelectAll = () => {
+    const pageIds = items.map(i => i._id);
+    const isAllPageSelected = pageIds.length > 0 && pageIds.every(id => selectedIds.includes(id));
+    if (isAllPageSelected) {
+      setSelectedIds(prev => prev.filter(id => !pageIds.includes(id)));
+    } else {
+      setSelectedIds(Array.from(new Set([...selectedIds, ...pageIds])));
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (!selectedIds.length) return;
+    const reason = window.prompt(`Are you sure you want to delete ${selectedIds.length} items? Please provide a reason for deletion:`);
+    if (!reason || !reason.trim()) return;
+
+    try {
+      setLoading(true);
+      await itemsAPI.bulkDelete(selectedIds, reason.trim());
+      setSelectedIds([]);
+      setSuccess(`✅ Successfully deleted items.`);
+      fetchItems();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to delete selected items.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleBulkExportSelected = () => {
+    const selectedItems = items.filter(i => selectedIds.includes(i._id));
+    if (!selectedItems.length) return;
+    const headersMap = {
+      itemName: 'Item Name',
+      category: 'Category',
+      quantityPurchased: 'Total Purchased',
+      quantityRemaining: 'Current Stock',
+      unitPrice: 'Unit Price',
+      totalCost: 'Total Value',
+      company: 'Vendor/Company',
+      dateOfPurchase: 'Purchase Date'
+    };
+    const formattedData = selectedItems.map(item => ({
+      ...item,
+      category: item.segment || 'OTHER',
+      dateOfPurchase: item.dateOfPurchase ? new Date(item.dateOfPurchase).toLocaleDateString('en-IN') : '—'
+    }));
+    exportToCSV(formattedData, `inventory_selected_${selectedItems.length}.csv`, headersMap);
+  };
+
+  const openBulkDistributeModal = () => {
+    const initialQty = {};
+    items.filter(i => selectedIds.includes(i._id)).forEach(i => {
+      const rem = i.quantityRemaining !== undefined ? i.quantityRemaining : i.quantityPurchased;
+      initialQty[i._id] = rem > 0 ? 1 : 0;
+    });
+    setBulkQuantities(initialQty);
+    setShowBulkDistModal(true);
+  };
+
+  const submitBulkDistribute = async () => {
+    if (!bulkDistDept.trim()) {
+      alert('Please enter or select a target department.');
+      return;
+    }
+    const payloadItems = Object.entries(bulkQuantities)
+      .filter(([_, qty]) => parseFloat(qty) > 0)
+      .map(([itemId, quantity]) => ({ itemId, quantity: parseFloat(quantity) }));
+
+    if (!payloadItems.length) {
+      alert('Please specify quantity greater than 0 for at least one item.');
+      return;
+    }
+
+    try {
+      setSaving(true);
+      await itemsAPI.bulkDistribute({
+        items: payloadItems,
+        department: bulkDistDept,
+        authorisedBy: bulkDistAuthBy,
+        dateOfDistribution: bulkDistDate,
+        remarks: bulkDistRemarks
+      });
+      setShowBulkDistModal(false);
+      setSelectedIds([]);
+      setSuccess(`✅ Successfully distributed ${payloadItems.length} items to ${bulkDistDept}!`);
+      fetchItems();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to distribute items.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const [suggestions, setSuggestions] = useState({
     itemNames: [], vendors: [], particulars: [], departments: []
   });
@@ -738,6 +844,14 @@ export default function InventoryPage() {
             <table>
               <thead>
                 <tr>
+                  <th className="sticky-col-check">
+                    <input
+                      type="checkbox"
+                      style={{ cursor: 'pointer' }}
+                      checked={items.length > 0 && items.every(i => selectedIds.includes(i._id))}
+                      onChange={toggleSelectAll}
+                    />
+                  </th>
                   <th className="sticky-col-1">Segment</th>
                   <th className="sticky-col-2">Item Name</th>
                   <th>Date of Purchase</th>
@@ -755,7 +869,15 @@ export default function InventoryPage() {
               </thead>
               <tbody>
                 {items.map(item => (
-                  <tr key={item._id}>
+                  <tr key={item._id} style={{ background: selectedIds.includes(item._id) ? 'var(--accent-subtle)' : undefined }}>
+                    <td className="sticky-col-check">
+                      <input
+                        type="checkbox"
+                        style={{ cursor: 'pointer' }}
+                        checked={selectedIds.includes(item._id)}
+                        onChange={() => toggleSelect(item._id)}
+                      />
+                    </td>
                     <td className="sticky-col-1"><span className="badge badge-default" style={{ fontSize: 10 }}>{item.segment || 'OTHER'}</span></td>
                     <td className="sticky-col-2" style={{ fontWeight: 600, fontSize: 13 }}>
                       <span 
@@ -1357,6 +1479,131 @@ export default function InventoryPage() {
             
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 20, borderTop: '1px solid var(--border)', paddingTop: 14 }}>
               <button className="btn btn-secondary" onClick={() => setShowDetailsModal(false)}>Close View</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── FLOATING BULK ACTIONS TOOLBAR ── */}
+      {selectedIds.length > 0 && (
+        <div className="bulk-actions-toolbar">
+          <div className="bulk-actions-count">
+            <span className="bulk-actions-badge">{selectedIds.length}</span>
+            <span>selected</span>
+          </div>
+          <button className="bulk-btn" onClick={handleBulkExportSelected}>
+            📥 Export Selected
+          </button>
+          {can('add') && (
+            <button className="bulk-btn" onClick={openBulkDistributeModal}>
+              🚚 Distribute Selected
+            </button>
+          )}
+          {user?.role === 'admin' && (
+            <button className="bulk-btn danger" onClick={handleBulkDelete}>
+              🗑️ Delete Selected
+            </button>
+          )}
+          <button className="bulk-btn" onClick={() => setSelectedIds([])} style={{ opacity: 0.7 }}>
+            ✕ Deselect
+          </button>
+        </div>
+      )}
+
+      {/* ── BULK DISTRIBUTE MODAL ── */}
+      {showBulkDistModal && (
+        <div className="modal-overlay" onClick={() => setShowBulkDistModal(false)}>
+          <div className="modal" style={{ maxWidth: 620 }} onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="heading" style={{ fontSize: 16 }}>🚚 Bulk Distribute ({selectedIds.length} items)</h3>
+              <button className="close-btn" onClick={() => setShowBulkDistModal(false)}>✕</button>
+            </div>
+            <div className="modal-body" style={{ maxHeight: '70vh', overflowY: 'auto' }}>
+              <div className="grid-2" style={{ marginBottom: 14 }}>
+                <div className="form-group">
+                  <label className="form-label">Target Department *</label>
+                  <input
+                    className="form-control"
+                    list="dept-list-bulk"
+                    placeholder="e.g. CSE, ECE, Civil, Library"
+                    value={bulkDistDept}
+                    onChange={e => setBulkDistDept(e.target.value)}
+                  />
+                  <datalist id="dept-list-bulk">
+                    {(suggestions.departments || []).map(d => <option key={d} value={d} />)}
+                  </datalist>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Authorised By</label>
+                  <input
+                    className="form-control"
+                    placeholder="e.g. Principal / HOD"
+                    value={bulkDistAuthBy}
+                    onChange={e => setBulkDistAuthBy(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="grid-2" style={{ marginBottom: 16 }}>
+                <div className="form-group">
+                  <label className="form-label">Date of Distribution</label>
+                  <input
+                    type="date"
+                    className="form-control"
+                    value={bulkDistDate}
+                    onChange={e => setBulkDistDate(e.target.value)}
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Remarks</label>
+                  <input
+                    className="form-control"
+                    placeholder="e.g. Annual department requisition"
+                    value={bulkDistRemarks}
+                    onChange={e => setBulkDistRemarks(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <label className="form-label" style={{ marginBottom: 8, display: 'block' }}>Specify Quantities to Issue:</label>
+              <div style={{ border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Item Name</th>
+                      <th>In Stock</th>
+                      <th style={{ width: 110 }}>Issue Qty</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {items.filter(i => selectedIds.includes(i._id)).map(item => {
+                      const stock = item.quantityRemaining !== undefined ? item.quantityRemaining : item.quantityPurchased;
+                      return (
+                        <tr key={item._id}>
+                          <td style={{ fontWeight: 600 }}>{item.itemName}</td>
+                          <td><span className="badge badge-default">{stock} {item.uom}</span></td>
+                          <td>
+                            <input
+                              type="number"
+                              className="form-control"
+                              style={{ padding: '4px 8px', fontSize: 13 }}
+                              min="0"
+                              max={stock}
+                              value={bulkQuantities[item._id] ?? ''}
+                              onChange={e => setBulkQuantities({ ...bulkQuantities, [item._id]: e.target.value })}
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div className="modal-footer" style={{ marginTop: 16, display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+              <button className="btn btn-secondary" onClick={() => setShowBulkDistModal(false)}>Cancel</button>
+              <button className="btn btn-primary" onClick={submitBulkDistribute} disabled={saving}>
+                {saving ? 'Distributing…' : 'Confirm Bulk Distribution'}
+              </button>
             </div>
           </div>
         </div>

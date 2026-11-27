@@ -1,0 +1,46 @@
+const express = require('express');
+const router = express.Router();
+const { protect, authorize } = require('../middleware/auth');
+const SupplierOrder = require('../models/SupplierOrder');
+const HttpError = require('../services/httpError');
+const { route } = HttpError;
+const orders = require('../services/orders');
+const { buildForecast } = require('../services/forecast');
+const { isValidObjectId } = require('../utils/validation');
+
+const MANAGE = ['admin', 'mess'];
+const READ = [...MANAGE, 'mess_staff', 'staff', 'viewer'];
+const needId = (req) => { if (!isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid id'); return req.params.id; };
+
+router.get('/', protect, authorize(...READ), route(async (req, res) => {
+  const q = req.query.status ? { status: req.query.status } : {};
+  res.json(await SupplierOrder.find(q).sort('-createdAt').limit(100).populate('vendor', 'name phone'));
+}));
+
+// GET /api/orders/suggest?days=1  -> shortages grouped by supplier, ready to turn into orders
+router.get('/suggest', protect, authorize(...MANAGE), route(async (req, res) => {
+  const f = await buildForecast({ days: Number(req.query.days) || 1, students: req.query.students });
+  const groups = new Map(); const noVendor = [];
+  for (const r of f.results) {
+    if (!(r.shortage > 0)) continue;
+    if (!r.vendor?.id) { noVendor.push(r); continue; }
+    const k = String(r.vendor.id);
+    if (!groups.has(k)) groups.set(k, { vendor: r.vendor, lines: [] });
+    groups.get(k).lines.push({ item: r.itemId, name: r.name, qty: r.shortage, uom: r.uom, estimatedCost: r.estimatedCost });
+  }
+  res.json({ headcount: f.headcount, dates: f.dates, suppliers: [...groups.values()], noVendor, unmatched: f.unmatched, warnings: f.results.filter((r) => r.warning).map((r) => ({ name: r.name, warning: r.warning })) });
+}));
+
+router.post('/', protect, authorize(...MANAGE), route(async (req, res) => {
+  res.status(201).json(await orders.createOrder({ vendorId: req.body.vendorId, lines: req.body.lines, note: req.body.note, userId: req.user._id }));
+}));
+router.post('/draft-from-forecast', protect, authorize(...MANAGE), route(async (req, res) => {
+  const r = await orders.draftOrdersFromForecast({ days: Number(req.body?.days) || 1 });
+  res.json({ created: r.created.length, noVendor: r.noVendor });
+}));
+router.post('/:id/approve', protect, authorize(...MANAGE), route(async (req, res) => { res.json(await orders.approveAndSend(needId(req), req.user._id)); }));
+router.post('/:id/confirm', protect, authorize(...MANAGE), route(async (req, res) => { res.json(await orders.confirmOrder(needId(req))); }));
+router.post('/:id/cancel', protect, authorize(...MANAGE), route(async (req, res) => { res.json(await orders.cancelOrder(needId(req))); }));
+router.post('/:id/receive', protect, authorize(...MANAGE, 'mess_staff'), route(async (req, res) => { res.json(await orders.receiveOrder(needId(req), req.body.receipts, req.user._id)); }));
+
+module.exports = router;

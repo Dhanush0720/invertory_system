@@ -200,6 +200,14 @@ function sanitizeMasterPayload(type, body = {}) {
   if (!name) return { error: 'Name is required' };
 
   const payload = { name };
+  if (type === 'vendors') {
+    const phone = String(body.phone || '').replace(/\D/g, '');
+    if (phone) payload.phone = phone;
+    const email = sanitizeText(body.email, { max: 120 });
+    if (email) payload.email = email.toLowerCase();
+    const category = sanitizeText(body.category, { max: 60 });
+    if (category) payload.category = category;
+  }
   if (type === 'departments') {
     const budget = parseNonNegativeNumber(body.budget, 0);
     if (budget === null) return { error: 'Budget must be a valid non-negative number' };

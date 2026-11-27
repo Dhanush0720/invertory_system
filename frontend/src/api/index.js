@@ -55,6 +55,8 @@ export const itemsAPI = {
   update: (id, data) => isDemo() ? mockItemsAPI.update(id, data) : API.put(`/items/${id}`, data),
   delete: (id, varianceReason) => isDemo() ? mockItemsAPI.delete(id, varianceReason) : API.delete(`/items/${id}`, { data: { varianceReason } }),
   bulkImport: (items) => isDemo() ? mockItemsAPI.bulkImport(items) : API.post('/items/bulk-import', { items }),
+  bulkDelete: (ids, reason) => isDemo() ? Promise.resolve({ data: { success: true } }) : API.post('/items/bulk-delete', { ids, reason }),
+  bulkDistribute: (data) => isDemo() ? Promise.resolve({ data: { success: true } }) : API.post('/items/bulk-distribute', data),
 };
 
 export const distributionsAPI = {
@@ -128,3 +130,43 @@ export const messAPI = {
 };
 
 export default API;
+
+// ── Operations: staff, orders, inbox, daily digest ──
+// Demo mode has no server, so these return small static samples and nothing is written.
+const demoData = (data) => Promise.resolve({ data });
+const DEMO_TODAY = {
+  date: new Date().toISOString().slice(0, 10), attendanceYesterday: { present: 4, late: 1, absent: [], leave: 0 },
+  rosterToday: { off: [], onLeave: [], expected: 0 }, usageYesterday: [{ name: 'Rice', uom: 'Kg', qty: 42 }, { name: 'Sunflower Oil', uom: 'Litre', qty: 6 }],
+  stockAlerts: [{ severity: 'Medium', message: 'Milk: 8 Litre left. Reorder point 12 Litre.' }], orders: { pendingApproval: [], awaitingConfirmation: [], awaitingDelivery: [] },
+  pendingLeaves: [], inbox: [], alerts: [], text: '', whatsapp: { configured: false, managerSet: false }
+};
+export const opsAPI = {
+  today: () => isDemo() ? demoData(DEMO_TODAY) : API.get('/ops/today'),
+  inbox: (all = false) => isDemo() ? demoData([]) : API.get('/ops/inbox', { params: { all } }),
+  markHandled: (id) => API.post(`/ops/inbox/${id}/handled`),
+  markAllHandled: () => API.post('/ops/inbox/handled-all'),
+  stockStatus: () => isDemo() ? demoData([]) : API.get('/ops/stock-status'),
+  parseUsage: (text) => isDemo() ? demoData({ lines: [], problems: ['Quick entry needs a live server (not available in demo mode)'] }) : API.post('/ops/parse-usage', { text }),
+  sendDigest: () => API.post('/ops/digest/send'),
+  runAgent: (digest = false) => API.post('/ops/agent/run', { digest })
+};
+export const staffAPI = {
+  list: (all = false) => isDemo() ? demoData([]) : API.get('/staff', { params: { all } }),
+  create: (data) => API.post('/staff', data),
+  update: (id, data) => API.put(`/staff/${id}`, data),
+  remove: (id) => API.delete(`/staff/${id}`),
+  attendance: (date) => isDemo() ? demoData({ date, roster: [] }) : API.get('/staff/attendance', { params: { date } }),
+  mark: (data) => API.post('/staff/attendance', data),
+  leaves: (status) => isDemo() ? demoData([]) : API.get('/staff/leaves', { params: { status } }),
+  decide: (id, decision) => API.post(`/staff/leaves/${id}/decide`, { decision })
+};
+export const ordersAPI = {
+  list: (status) => isDemo() ? demoData([]) : API.get('/orders', { params: { status } }),
+  suggest: (days) => isDemo() ? demoData({ headcount: {}, dates: [], suppliers: [], noVendor: [], unmatched: [], warnings: [] }) : API.get('/orders/suggest', { params: { days } }),
+  create: (data) => API.post('/orders', data),
+  approve: (id) => API.post(`/orders/${id}/approve`),
+  confirm: (id) => API.post(`/orders/${id}/confirm`),
+  cancel: (id) => API.post(`/orders/${id}/cancel`),
+  receive: (id, receipts) => API.post(`/orders/${id}/receive`, { receipts })
+};
+messAPI.countItem = (id, data) => API.post(`/mess/items/${id}/count`, data);

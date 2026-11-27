@@ -51,7 +51,7 @@ const authLimiter = rateLimit({
   message: { message: 'Too many login attempts. Please try again later.' }
 });
 
-const { runAutonomousAgent } = require('./jobs/agentJob');
+const { startScheduler } = require('./jobs/agentJob');
 
 if (process.env.TRUST_PROXY === 'true') {
   app.set('trust proxy', 1);
@@ -69,7 +69,10 @@ app.use(cors({
 }));
 app.use(apiLimiter);
 app.use(mongoSanitize({ replaceWith: '_' }));
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({
+  limit: '10mb',
+  verify: (req, res, buf) => { if (req.originalUrl.startsWith('/api/whatsapp')) req.rawBody = buf; } // needed to verify Meta's signature
+}));
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 
 app.use('/api/auth/login', authLimiter);
@@ -86,6 +89,10 @@ app.use('/api/agents', require('./routes/agentRoutes'));
 app.use('/api/uploads', require('./routes/uploadRoutes'));
 app.use('/api/audit', require('./routes/audit'));
 app.use('/api/jobs', require('./routes/jobs'));
+app.use('/api/staff', require('./routes/staff'));
+app.use('/api/orders', require('./routes/orders'));
+app.use('/api/ops', require('./routes/ops'));
+app.use('/api/whatsapp', require('./routes/whatsappRoutes'));
 
 app.get('/', (req, res) => res.json({ message: 'College Inventory API Running' }));
 app.get('/healthz', (req, res) => res.json({ status: 'ok' }));
@@ -110,6 +117,15 @@ function validateRequiredEnv() {
   if (missing.length) {
     console.error(`Missing required environment variables: ${missing.join(', ')}`);
     process.exit(1);
+  }
+  const secret = process.env.JWT_SECRET;
+  if (secret.length < 32 || /^(your_|change|secret|test|12345)/i.test(secret)) {
+    const msg = 'JWT_SECRET is weak or still a placeholder. Generate one with: node -e "console.log(require(\'crypto\').randomBytes(48).toString(\'hex\'))"';
+    if (process.env.NODE_ENV === 'production') { console.error(msg); process.exit(1); }
+    console.warn(`WARNING: ${msg}`);
+  }
+  if (process.env.NODE_ENV === 'production' && process.env.WA_TOKEN && !process.env.WA_APP_SECRET) {
+    console.warn('WARNING: WA_APP_SECRET is not set, so incoming WhatsApp webhooks will be rejected (they cannot be verified).');
   }
 }
 
@@ -153,8 +169,7 @@ mongoose.connect(process.env.MONGODB_URI)
     const PORT = process.env.PORT || 5000;
     app.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
-      console.log('Triggering Agentic AI initialization...');
-      runAutonomousAgent();
+      startScheduler();
     });
   })
   .catch((err) => {

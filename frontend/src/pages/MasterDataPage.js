@@ -48,6 +48,8 @@ export default function MasterDataPage() {
   const [success, setSuccess] = useState('');
   const [newItemName, setNewItemName] = useState('');
   const [newItemBudget, setNewItemBudget] = useState('');
+  const [newPhone, setNewPhone] = useState('');
+  const [newCategory, setNewCategory] = useState('');
   const [saving, setSaving] = useState(false);
   const [editId, setEditId] = useState(null);
   const [editBudget, setEditBudget] = useState('');
@@ -73,8 +75,9 @@ export default function MasterDataPage() {
     try {
       const payload = { name: newItemName };
       if (activeTab === 'departments' && newItemBudget) payload.budget = Number(newItemBudget);
+      if (activeTab === 'vendors') { if (newPhone.trim()) payload.phone = newPhone; if (newCategory.trim()) payload.category = newCategory; }
       await masterAPI.create(activeTab, payload);
-      setNewItemName(''); setNewItemBudget('');
+      setNewItemName(''); setNewItemBudget(''); setNewPhone(''); setNewCategory('');
       setSuccess(`${cfg.singular} added successfully!`);
       setTimeout(() => setSuccess(''), 3000);
       fetchData();
@@ -260,6 +263,17 @@ export default function MasterDataPage() {
                     <div style={{ fontSize: 14, fontWeight: 500, color: 'var(--text)', fontFamily: 'var(--font-heading)' }}>
                       {item.name}
                     </div>
+                    {activeTab === 'vendors' && (
+                      <div style={{ fontSize: 12, marginTop: 3, color: item.phone ? 'var(--text3)' : 'var(--warning)' }}>
+                        {item.phone ? `WhatsApp +${item.phone}` : 'No WhatsApp number: needed to send orders'}{item.category ? ` · ${item.category}` : ''}{' '}
+                        <button type="button" style={{ background: 'none', border: 'none', color: 'var(--accent)', cursor: 'pointer', fontSize: 12, padding: 0 }}
+                          onClick={async () => {
+                            const v = window.prompt('WhatsApp number with country code (e.g. 919876543210):', item.phone || '');
+                            if (v === null) return;
+                            try { await masterAPI.update('vendors', item._id, { name: item.name, phone: v }); fetchData(); } catch { setError('Failed to save number'); }
+                          }}>{item.phone ? 'change' : 'add number'}</button>
+                      </div>
+                    )}
                     {/* Budget bar for departments */}
                     {activeTab === 'departments' && (
                       editId === item._id ? (
@@ -349,6 +363,19 @@ export default function MasterDataPage() {
                   disabled={saving}
                 />
               </div>
+
+              {activeTab === 'vendors' && (
+                <>
+                  <div style={{ marginBottom: 14 }}>
+                    <label style={{ display: 'block', fontSize: 11, color: 'var(--text3)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.8px', marginBottom: 7, fontFamily: 'var(--font-heading)' }}>WhatsApp number <span style={{ fontWeight: 400, textTransform: 'none' }}>— for sending orders</span></label>
+                    <input type="tel" inputMode="tel" className="form-control" placeholder="e.g. 98765 43210" value={newPhone} onChange={e => setNewPhone(e.target.value)} disabled={saving} />
+                  </div>
+                  <div style={{ marginBottom: 14 }}>
+                    <label style={{ display: 'block', fontSize: 11, color: 'var(--text3)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.8px', marginBottom: 7, fontFamily: 'var(--font-heading)' }}>Supplies <span style={{ fontWeight: 400, textTransform: 'none' }}>— optional</span></label>
+                    <input className="form-control" placeholder="e.g. milk, vegetables, grocery" value={newCategory} onChange={e => setNewCategory(e.target.value)} disabled={saving} />
+                  </div>
+                </>
+              )}
 
               {activeTab === 'departments' && (
                 <div style={{ marginBottom: 14 }}>

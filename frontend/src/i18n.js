@@ -1,0 +1,81 @@
+import { createContext, useContext, useState, useCallback, useMemo, createElement } from 'react';
+
+// English + Telugu. Covers navigation and all new operations screens (Today, Staff, Orders, Inbox, Quick Entry, Stock Count).
+// Please have a Telugu speaker review the wording before go-live.
+const dict = {
+  en: {
+    'nav.today': 'Today', 'nav.analytics': 'Analytics', 'nav.inventory': 'Inventory', 'nav.distributions': 'Distributions',
+    'nav.mess': 'Mess', 'nav.staff': 'Staff', 'nav.orders': 'Orders', 'nav.inbox': 'Inbox', 'nav.quick': 'Quick Entry', 'nav.count': 'Stock Count',
+    'nav.users': 'Users', 'nav.master': 'Master Data', 'nav.audit': 'Audit Logs',
+    'nav.group.operations': 'Operations', 'nav.group.stock': 'Stock', 'nav.group.admin': 'Administration',
+    'common.save': 'Save', 'common.cancel': 'Cancel', 'common.add': 'Add', 'common.edit': 'Edit', 'common.loading': 'Loading…', 'common.refresh': 'Refresh',
+    'common.approve': 'Approve', 'common.reject': 'Reject', 'common.none': 'Nothing here', 'common.search': 'Search', 'common.name': 'Name', 'common.status': 'Status',
+    'common.date': 'Date', 'common.actions': 'Actions', 'common.close': 'Close', 'common.yes': 'Yes', 'common.no': 'No',
+    'today.title': 'Today', 'today.sub': 'What needs your attention right now',
+    'today.kpi.checkedIn': 'Checked in', 'today.kpi.attention': 'Needs attention', 'today.kpi.orders': 'Orders waiting', 'today.kpi.inbox': 'Unread messages',
+    'today.attention': 'Needs attention', 'today.allGood': 'All clear. Nothing needs you right now.',
+    'today.staff': 'Staff today', 'today.usage': 'Kitchen usage yesterday', 'today.leave': 'Leave requests', 'today.messages': 'Messages',
+    'today.sendDigest': 'Send summary to WhatsApp', 'today.digestSent': 'Summary sent', 'today.noUsage': 'No usage was logged yesterday',
+    'today.waSetup': 'WhatsApp is not connected yet. Staff check-in, supplier orders and alerts need it.', 'today.waManager': 'Set MANAGER_PHONE so alerts reach you.',
+    'staff.title': 'Staff & Attendance', 'staff.sub': 'Who is on duty, who is late, and who asked for leave',
+    'staff.tab.roster': 'Roster', 'staff.tab.leave': 'Leave', 'staff.tab.team': 'Team',
+    'staff.add': 'Add staff', 'staff.phone': 'WhatsApp number', 'staff.role': 'Role', 'staff.shift': 'Shift', 'staff.grace': 'Grace (min)', 'staff.weeklyOff': 'Weekly off',
+    'staff.language': 'Reply language', 'staff.checkedAt': 'Checked in', 'staff.noStaff': 'No staff yet. Add your kitchen and counter team so check-in and no-show alerts work.',
+    'status.present': 'Present', 'status.late': 'Late', 'status.absent': 'Absent', 'status.leave': 'On leave', 'status.off': 'Weekly off', 'status.pending': 'Not in yet',
+    'leave.pending': 'Waiting for you', 'leave.history': 'Earlier requests', 'leave.none': 'No leave requests',
+    'orders.title': 'Orders', 'orders.sub': 'What to buy, from whom, and where each order stands',
+    'orders.tab.suggested': 'Suggested', 'orders.tab.all': 'All orders', 'orders.horizon': 'Plan for', 'orders.today': 'Today', 'orders.3days': '3 days', 'orders.week': 'Week',
+    'orders.create': 'Create order', 'orders.approveSend': 'Approve & send on WhatsApp', 'orders.markConfirmed': 'Mark confirmed', 'orders.receive': 'Receive goods', 'orders.cancel': 'Cancel order',
+    'orders.noShortage': 'Stock covers the menu for this period. Nothing to order.', 'orders.noVendor': 'Needs a supplier', 'orders.unmatched': 'Menu items not matched to stock',
+    'orders.headcount': 'Planning for', 'orders.status.pending_approval': 'Waiting for approval', 'orders.status.sent': 'Sent', 'orders.status.confirmed': 'Confirmed', 'orders.status.received': 'Received', 'orders.status.cancelled': 'Cancelled',
+    'inbox.title': 'Inbox', 'inbox.sub': 'Messages that came in while you were away', 'inbox.markAll': 'Mark all handled', 'inbox.handled': 'Handled', 'inbox.empty': 'No new messages.', 'inbox.urgent': 'Urgent', 'inbox.afterHours': 'After hours',
+    'quick.title': 'Quick Entry', 'quick.sub': 'Type or speak what was used, like a WhatsApp message', 'quick.placeholder': 'rice 40kg, oil 5L, tomato 12kg', 'quick.check': 'Check', 'quick.log': 'Log usage',
+    'quick.meal': 'Meal', 'quick.mic': 'Speak', 'quick.listening': 'Listening…', 'quick.logged': 'Logged', 'quick.left': 'left', 'quick.problems': 'Fix these first', 'quick.example': 'Example: rice 40kg, oil 5L',
+    'meal.BREAKFAST': 'Breakfast', 'meal.LUNCH': 'Lunch', 'meal.SNACKS': 'Snacks', 'meal.DINNER': 'Dinner',
+    'count.title': 'Stock Count', 'count.sub': 'Count what is really on the shelf. Differences are recorded.', 'count.expected': 'In system', 'count.counted': 'Counted', 'count.diff': 'Difference', 'count.reason': 'Reason / note', 'count.save': 'Save counts', 'count.saved': 'Counts saved', 'count.nothing': 'Enter at least one count',
+    'lang.switch': 'తెలుగు'
+  },
+  te: {
+    'nav.today': 'ఈ రోజు', 'nav.analytics': 'విశ్లేషణ', 'nav.inventory': 'ఇన్వెంటరీ', 'nav.distributions': 'పంపిణీలు',
+    'nav.mess': 'మెస్', 'nav.staff': 'సిబ్బంది', 'nav.orders': 'ఆర్డర్లు', 'nav.inbox': 'సందేశాలు', 'nav.quick': 'త్వరిత నమోదు', 'nav.count': 'స్టాక్ లెక్కింపు',
+    'nav.users': 'వినియోగదారులు', 'nav.master': 'మాస్టర్ డేటా', 'nav.audit': 'ఆడిట్ లాగ్‌లు',
+    'nav.group.operations': 'కార్యకలాపాలు', 'nav.group.stock': 'స్టాక్', 'nav.group.admin': 'నిర్వహణ',
+    'common.save': 'సేవ్', 'common.cancel': 'రద్దు', 'common.add': 'చేర్చు', 'common.edit': 'సవరించు', 'common.loading': 'లోడ్ అవుతోంది…', 'common.refresh': 'రిఫ్రెష్',
+    'common.approve': 'ఆమోదించు', 'common.reject': 'తిరస్కరించు', 'common.none': 'ఏమీ లేదు', 'common.search': 'వెతుకు', 'common.name': 'పేరు', 'common.status': 'స్థితి',
+    'common.date': 'తేదీ', 'common.actions': 'చర్యలు', 'common.close': 'మూసివేయి', 'common.yes': 'అవును', 'common.no': 'కాదు',
+    'today.title': 'ఈ రోజు', 'today.sub': 'ఇప్పుడు మీ దృష్టి అవసరమైనవి',
+    'today.kpi.checkedIn': 'హాజరైనవారు', 'today.kpi.attention': 'శ్రద్ధ అవసరం', 'today.kpi.orders': 'వేచి ఉన్న ఆర్డర్లు', 'today.kpi.inbox': 'చదవని సందేశాలు',
+    'today.attention': 'శ్రద్ధ అవసరం', 'today.allGood': 'అంతా బాగుంది. ఇప్పుడు మీరు చేయవలసినది ఏమీ లేదు.',
+    'today.staff': 'ఈ రోజు సిబ్బంది', 'today.usage': 'నిన్నటి వంటగది వినియోగం', 'today.leave': 'సెలవు అభ్యర్థనలు', 'today.messages': 'సందేశాలు',
+    'today.sendDigest': 'సారాంశాన్ని WhatsApp కు పంపు', 'today.digestSent': 'సారాంశం పంపబడింది', 'today.noUsage': 'నిన్న వినియోగం నమోదు కాలేదు',
+    'today.waSetup': 'WhatsApp ఇంకా కనెక్ట్ కాలేదు. సిబ్బంది హాజరు, సరఫరాదారు ఆర్డర్లు, అలర్ట్‌లకు ఇది అవసరం.', 'today.waManager': 'అలర్ట్‌లు మీకు చేరడానికి MANAGER_PHONE సెట్ చేయండి.',
+    'staff.title': 'సిబ్బంది & హాజరు', 'staff.sub': 'డ్యూటీలో ఎవరు, ఆలస్యంగా ఎవరు, సెలవు అడిగినవారు ఎవరు',
+    'staff.tab.roster': 'రోస్టర్', 'staff.tab.leave': 'సెలవు', 'staff.tab.team': 'బృందం',
+    'staff.add': 'సిబ్బందిని చేర్చు', 'staff.phone': 'WhatsApp నంబర్', 'staff.role': 'పాత్ర', 'staff.shift': 'షిఫ్ట్', 'staff.grace': 'గ్రేస్ (నిమి)', 'staff.weeklyOff': 'వారాంతపు సెలవు',
+    'staff.language': 'సమాధాన భాష', 'staff.checkedAt': 'హాజరు సమయం', 'staff.noStaff': 'ఇంకా సిబ్బంది లేరు. హాజరు మరియు గైర్హాజరు అలర్ట్‌లు పనిచేయడానికి వంటగది, కౌంటర్ బృందాన్ని చేర్చండి.',
+    'status.present': 'హాజరు', 'status.late': 'ఆలస్యం', 'status.absent': 'గైర్హాజరు', 'status.leave': 'సెలవులో', 'status.off': 'వారాంతపు సెలవు', 'status.pending': 'ఇంకా రాలేదు',
+    'leave.pending': 'మీ నిర్ణయం కోసం', 'leave.history': 'గత అభ్యర్థనలు', 'leave.none': 'సెలవు అభ్యర్థనలు లేవు',
+    'orders.title': 'ఆర్డర్లు', 'orders.sub': 'ఏమి కొనాలి, ఎవరి నుండి, ప్రతి ఆర్డర్ ఏ దశలో ఉంది',
+    'orders.tab.suggested': 'సూచనలు', 'orders.tab.all': 'అన్ని ఆర్డర్లు', 'orders.horizon': 'ప్రణాళిక', 'orders.today': 'ఈ రోజు', 'orders.3days': '3 రోజులు', 'orders.week': 'వారం',
+    'orders.create': 'ఆర్డర్ సృష్టించు', 'orders.approveSend': 'ఆమోదించి WhatsApp లో పంపు', 'orders.markConfirmed': 'నిర్ధారించినట్లు గుర్తించు', 'orders.receive': 'సరుకు స్వీకరణ', 'orders.cancel': 'ఆర్డర్ రద్దు',
+    'orders.noShortage': 'ఈ కాలానికి మెనూకు స్టాక్ సరిపోతుంది. ఆర్డర్ అవసరం లేదు.', 'orders.noVendor': 'సరఫరాదారు అవసరం', 'orders.unmatched': 'స్టాక్‌తో సరిపోలని మెనూ అంశాలు',
+    'orders.headcount': 'అంచనా సంఖ్య', 'orders.status.pending_approval': 'ఆమోదం కోసం వేచి ఉంది', 'orders.status.sent': 'పంపబడింది', 'orders.status.confirmed': 'నిర్ధారించబడింది', 'orders.status.received': 'అందింది', 'orders.status.cancelled': 'రద్దయింది',
+    'inbox.title': 'సందేశాలు', 'inbox.sub': 'మీరు లేనప్పుడు వచ్చిన సందేశాలు', 'inbox.markAll': 'అన్నీ పూర్తయినవిగా గుర్తించు', 'inbox.handled': 'పూర్తయింది', 'inbox.empty': 'కొత్త సందేశాలు లేవు.', 'inbox.urgent': 'అత్యవసరం', 'inbox.afterHours': 'పని వేళల తర్వాత',
+    'quick.title': 'త్వరిత నమోదు', 'quick.sub': 'ఏమి వాడారో WhatsApp సందేశంలా టైప్ చేయండి లేదా చెప్పండి', 'quick.placeholder': 'rice 40kg, oil 5L, tomato 12kg', 'quick.check': 'పరిశీలించు', 'quick.log': 'వినియోగం నమోదు',
+    'quick.meal': 'భోజనం', 'quick.mic': 'మాట్లాడండి', 'quick.listening': 'వింటున్నాను…', 'quick.logged': 'నమోదు అయింది', 'quick.left': 'మిగిలింది', 'quick.problems': 'ముందు వీటిని సరిచేయండి', 'quick.example': 'ఉదా: rice 40kg, oil 5L',
+    'meal.BREAKFAST': 'ఉదయం టిఫిన్', 'meal.LUNCH': 'మధ్యాహ్న భోజనం', 'meal.SNACKS': 'స్నాక్స్', 'meal.DINNER': 'రాత్రి భోజనం',
+    'count.title': 'స్టాక్ లెక్కింపు', 'count.sub': 'అరలో నిజంగా ఉన్నది లెక్కించండి. తేడాలు నమోదు అవుతాయి.', 'count.expected': 'సిస్టమ్‌లో', 'count.counted': 'లెక్కించినది', 'count.diff': 'తేడా', 'count.reason': 'కారణం / గమనిక', 'count.save': 'లెక్కలు సేవ్ చేయి', 'count.saved': 'లెక్కలు సేవ్ అయ్యాయి', 'count.nothing': 'కనీసం ఒక లెక్క నమోదు చేయండి',
+    'lang.switch': 'English'
+  }
+};
+
+const LangCtx = createContext({ lang: 'en', setLang: () => {}, t: (k) => k });
+
+export function LangProvider({ children }) {
+  const [lang, setLangState] = useState(() => localStorage.getItem('lang') === 'te' ? 'te' : 'en');
+  const setLang = useCallback((l) => { localStorage.setItem('lang', l); setLangState(l); document.documentElement.lang = l; }, []);
+  const t = useCallback((key, fallback) => dict[lang][key] ?? dict.en[key] ?? fallback ?? key, [lang]);
+  const value = useMemo(() => ({ lang, setLang, t }), [lang, setLang, t]);
+  return createElement(LangCtx.Provider, { value }, children);
+}
+export const useLang = () => useContext(LangCtx);

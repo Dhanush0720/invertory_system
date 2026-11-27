@@ -17,6 +17,7 @@ const messConsumptionSchema = new mongoose.Schema({
     reason: { type: String, trim: true } // e.g. "Rotten", "Expired", "Spilled"
   }],
   issuedBy: { type: String, trim: true },
+  source: { type: String, enum: ['app', 'whatsapp'], default: 'app' },
   issuedTo: { type: String, trim: true },
   purposeOfUsed: { type: String, trim: true },
   particulars: { type: String, trim: true },

@@ -8,6 +8,29 @@ const MessServedLog = require('../models/MessServedLog');
 const DailyGroceriesSupply = require('../models/DailyGroceriesSupply');
 const MessVegetableLog = require('../models/MessVegetableLog');
 const { protect, authorize } = require('../middleware/auth');
+const StockAdjustment = require('../models/StockAdjustment');
+const HttpError = require('../services/httpError');
+const { applyConsumption } = require('../services/consumption');
+const { buildForecast } = require('../services/forecast');
+
+const fail = (res, err, fallback = 'Request failed') =>
+  err instanceof HttpError ? res.status(err.status).json({ message: err.message }) :
+  err?.name === 'ValidationError' || err?.name === 'CastError' ? res.status(400).json({ message: err.message }) :
+  (console.error(err), res.status(500).json({ message: fallback }));
+
+// Fields staff may edit on a catalog item. Quantity changes go through adjustStock() so they are always recorded.
+const ITEM_FIELDS = ['name', 'nameTelugu', 'aliases', 'category', 'uom', 'unitWeightKg', 'costPerUnit', 'vendor', 'leadTimeDays'];
+
+async function adjustStock(item, newQty, reason, kind, userId) {
+  const qty = Number(newQty);
+  if (!Number.isFinite(qty) || qty < 0) throw new HttpError(400, 'Quantity must be 0 or more');
+  if (!reason || typeof reason !== 'string' || !reason.trim()) throw new HttpError(400, 'A reason is mandatory when changing stock quantity.');
+  const updated = await MessItem.findOneAndUpdate({ _id: item._id, quantity: item.quantity }, { $set: { quantity: qty } }, { new: true });
+  if (!updated) throw new HttpError(409, 'Stock changed while you were editing. Reload and try again.');
+  await StockAdjustment.create({ item: item._id, kind, previousQty: item.quantity, newQty: qty, delta: Math.round((qty - item.quantity) * 1000) / 1000, reason: reason.trim(), by: userId });
+  require('../services/alertEngine').evaluateMessItems([item._id]).catch(() => {});
+  return updated;
+}
 
 function normalizeUOM(uom) {
   if (!uom) return 'Kg';
@@ -57,29 +80,43 @@ router.post('/items', protect, authorize('admin', 'mess', 'mess_staff'), async (
   }
 });
 
-// PUT /api/mess/items/:id - Update item details/quantity
+// PUT /api/mess/items/:id - Update item details (whitelisted). Quantity changes require a reason and are recorded.
 router.put('/items/:id', protect, authorize('admin', 'mess', 'mess_staff'), async (req, res) => {
   try {
-    const existingItem = await MessItem.findById(req.params.id);
-    if (!existingItem) return res.status(404).json({ message: 'Item not found' });
+    const existing = await MessItem.findById(req.params.id);
+    if (!existing) return res.status(404).json({ message: 'Item not found' });
 
-    if (req.user.role !== 'admin') {
-      delete req.body.threshold;
+    const update = {};
+    for (const k of ITEM_FIELDS) if (req.body[k] !== undefined) update[k] = req.body[k];
+    if (['admin', 'mess'].includes(req.user.role)) {
+      if (req.body.threshold !== undefined && Number(req.body.threshold) !== existing.threshold) { update.threshold = Number(req.body.threshold); update.thresholdMode = 'manual'; }
+      if (['auto', 'manual'].includes(req.body.thresholdMode)) update.thresholdMode = req.body.thresholdMode;
     }
-
-    const qtyChanged = Number(existingItem.quantity) !== Number(req.body.quantity);
-    if (qtyChanged) {
-      const varianceReason = req.body.varianceReason;
-      if (!varianceReason || typeof varianceReason !== 'string' || !varianceReason.trim()) {
-        return res.status(400).json({ message: 'Variance reason is mandatory when adjusting stock quantity.' });
-      }
+    let item = existing;
+    if (Object.keys(update).length) item = await MessItem.findByIdAndUpdate(req.params.id, { $set: update }, { new: true, runValidators: true });
+    if (req.body.quantity !== undefined && Number(req.body.quantity) !== existing.quantity) {
+      item = await adjustStock(existing, req.body.quantity, req.body.varianceReason, 'correction', req.user._id);
     }
-
-    const item = await MessItem.findByIdAndUpdate(req.params.id, req.body, { new: true });
     res.json(item);
-  } catch (err) {
-    res.status(400).json({ message: err.message || 'Failed to update item' });
-  }
+  } catch (err) { fail(res, err, 'Failed to update item'); }
+});
+
+// POST /api/mess/items/:id/count - physical stock count: sets the real quantity and records the difference
+router.post('/items/:id/count', protect, authorize('admin', 'mess', 'mess_staff'), async (req, res) => {
+  try {
+    const item = await MessItem.findById(req.params.id);
+    if (!item) return res.status(404).json({ message: 'Item not found' });
+    const updated = await adjustStock(item, req.body.countedQty, req.body.reason || 'Physical count', 'count', req.user._id);
+    res.json({ item: updated, previousQty: item.quantity, delta: Math.round((updated.quantity - item.quantity) * 1000) / 1000 });
+  } catch (err) { fail(res, err, 'Failed to record count'); }
+});
+
+// GET /api/mess/adjustments - history of stock corrections / counts
+router.get('/adjustments', protect, authorize('admin', 'mess', 'mess_staff'), async (req, res) => {
+  try {
+    const q = req.query.item ? { item: req.query.item } : {};
+    res.json(await StockAdjustment.find(q).sort('-createdAt').limit(200).populate('item', 'name uom').populate('by', 'name'));
+  } catch (err) { fail(res, err); }
 });
 
 // DELETE /api/mess/items/:id - Remove catalog item
@@ -100,52 +137,13 @@ router.delete('/items/:id', protect, authorize('admin', 'mess'), async (req, res
 
 // ── DAILY CONSUMPTION & WASTAGE ROUTES ──
 
-// POST /api/mess/consumption - Log daily usage and spoilage (updates inventory quantities)
+// POST /api/mess/consumption - Log daily usage and spoilage (atomic, all-or-nothing)
 router.post('/consumption', protect, authorize('admin', 'mess', 'mess_staff'), async (req, res) => {
   try {
     const { mealType, itemsUsed = [], spoilage = [], date, issuedBy, issuedTo, purposeOfUsed, particulars } = req.body;
-    
-    // 1. Validate stocks before proceeding
-    for (const u of itemsUsed) {
-      const item = await MessItem.findById(u.item);
-      if (!item) return res.status(404).json({ message: `Ingredient ${u.item} not found` });
-      if (item.quantity < u.qtyUsed) {
-        return res.status(400).json({ message: `Insufficient stock for ${item.name}! Available: ${item.quantity}${item.uom}, Requested: ${u.qtyUsed}${item.uom}` });
-      }
-    }
-    for (const s of spoilage) {
-      const item = await MessItem.findById(s.item);
-      if (!item) return res.status(404).json({ message: `Ingredient ${s.item} not found` });
-      if (item.quantity < s.qtySpoiled) {
-        return res.status(400).json({ message: `Insufficient stock to write off for ${item.name}! Available: ${item.quantity}${item.uom}, Requested waste: ${s.qtySpoiled}${item.uom}` });
-      }
-    }
-
-    // 2. Perform stock reductions
-    for (const u of itemsUsed) {
-      await MessItem.findByIdAndUpdate(u.item, { $inc: { quantity: -Number(u.qtyUsed) } });
-    }
-    for (const s of spoilage) {
-      await MessItem.findByIdAndUpdate(s.item, { $inc: { quantity: -Number(s.qtySpoiled) } });
-    }
-
-    // 3. Save the log
-    const logEntry = await MessConsumption.create({
-      mealType,
-      itemsUsed,
-      spoilage,
-      date: date || undefined,
-      issuedBy,
-      issuedTo,
-      purposeOfUsed,
-      particulars,
-      recordedBy: req.user._id
-    });
-
-    res.status(201).json(logEntry);
-  } catch (err) {
-    res.status(400).json({ message: err.message || 'Failed to log consumption' });
-  }
+    const log = await applyConsumption({ mealType, itemsUsed, spoilage, date, issuedBy, issuedTo, purposeOfUsed, particulars, recordedBy: req.user._id, source: 'app' });
+    res.status(201).json(log);
+  } catch (err) { fail(res, err, 'Failed to log consumption'); }
 });
 
 // GET /api/mess/consumption - Get consumption log history
@@ -191,58 +189,12 @@ router.put('/menu/:day', protect, authorize('admin', 'mess'), async (req, res) =
 
 // ── DEMAND FORECAST CALCULATOR ROUTE ──
 
-// GET /api/mess/forecast - Predict grocery demand and supplier orders
+// GET /api/mess/forecast?students=&days= - Predict demand and what to order (unit-aware, fuzzy-matched, minus stock and open orders)
 router.get('/forecast', protect, async (req, res) => {
   try {
-    const students = Number(req.query.students) || 100;
-    const menu = await MessMenu.find();
-    const items = await MessItem.find().populate('vendor');
-
-    // Aggregate required quantities in grams per ingredient name
-    const demandGrams = {};
-    menu.forEach(day => {
-      ['breakfast', 'lunch', 'snacks', 'dinner'].forEach(mealKey => {
-        const meal = day.meals?.[mealKey];
-        if (meal?.ingredients) {
-          meal.ingredients.forEach(ing => {
-            const nameLower = ing.itemName.trim().toLowerCase();
-            demandGrams[nameLower] = (demandGrams[nameLower] || 0) + (ing.perStudentQtyGrams * students);
-          });
-        }
-      });
-    });
-
-    // Match demand with inventory items
-    const forecastResults = [];
-    for (const [ingNameLower, totalGrams] of Object.entries(demandGrams)) {
-      const requiredKg = totalGrams / 1000;
-      
-      // Find matching item in catalog
-      const match = items.find(it => it.name.trim().toLowerCase() === ingNameLower);
-      const currentStock = match ? match.quantity : 0;
-      const uom = match ? match.uom : 'Kg';
-      const shortage = Math.max(0, requiredKg - currentStock);
-      
-      forecastResults.push({
-        name: match ? match.name : ingNameLower.toUpperCase(),
-        category: match ? match.category : 'OTHER',
-        required: requiredKg,
-        currentStock,
-        uom,
-        shortage,
-        estimatedCost: shortage * (match ? match.costPerUnit : 50),
-        vendor: match?.vendor ? {
-          name: match.vendor.name,
-          email: match.vendor.contact,
-          phone: match.vendor.phone
-        } : null
-      });
-    }
-
-    res.json(forecastResults);
-  } catch (err) {
-    res.status(500).json({ message: 'Failed to calculate demand forecast' });
-  }
+    const f = await buildForecast({ students: req.query.students, days: req.query.days });
+    res.json(f.results);
+  } catch (err) { fail(res, err, 'Failed to build forecast'); }
 });
 
 // ── MESS PURCHASES ROUTES ──
@@ -265,6 +217,8 @@ router.post('/purchases', protect, authorize('admin', 'mess', 'mess_staff'), asy
   try {
     const { item, purchaseDate, billNo, company, uom, quantityPurchased, unitPrice, shopName, particulars } = req.body;
     
+    if (!(Number(quantityPurchased) > 0)) return res.status(400).json({ message: 'Quantity purchased must be greater than 0' });
+    if (unitPrice !== undefined && unitPrice !== '' && !(Number(unitPrice) >= 0)) return res.status(400).json({ message: 'Unit price cannot be negative' });
     const messItem = await MessItem.findById(item);
     if (!messItem) return res.status(404).json({ message: 'Item not found in catalog' });
 
@@ -296,8 +250,9 @@ router.delete('/purchases/:id', protect, authorize('admin', 'mess'), async (req,
     const purchase = await MessPurchase.findById(req.params.id);
     if (!purchase) return res.status(404).json({ message: 'Purchase record not found' });
 
-    // Decrement stock
-    await MessItem.findByIdAndUpdate(purchase.item, { $inc: { quantity: -Number(purchase.quantityPurchased) } });
+    // Decrement stock (refuse if it would go negative, i.e. the goods were already used)
+    const reverted = await MessItem.findOneAndUpdate({ _id: purchase.item, quantity: { $gte: Number(purchase.quantityPurchased) } }, { $inc: { quantity: -Number(purchase.quantityPurchased) } });
+    if (!reverted) return res.status(409).json({ message: 'Cannot delete: part of this purchase has already been used. Record a stock adjustment instead.' });
     await MessPurchase.findByIdAndDelete(req.params.id);
 
     res.json({ message: 'Purchase deleted and stock reverted' });
@@ -647,14 +602,12 @@ router.post('/groceries-supplies', protect, authorize('admin', 'mess', 'mess_sta
     const messItem = await MessItem.findById(item);
     if (!messItem) return res.status(404).json({ message: 'Item not found in catalog' });
 
-    // Validate sufficient stock
-    if (messItem.quantity < Number(quantityIssued)) {
-      return res.status(400).json({ message: `Insufficient stock for ${messItem.name}! Available: ${messItem.quantity} ${messItem.uom}, Requested: ${quantityIssued} ${messItem.uom}` });
+    // Atomic decrement: only succeeds if enough stock is still there
+    const taken = await MessItem.findOneAndUpdate({ _id: item, quantity: { $gte: Number(quantityIssued) } }, { $inc: { quantity: -Number(quantityIssued) } });
+    if (!taken) {
+      const cur = await MessItem.findById(item).select('quantity');
+      return res.status(400).json({ message: `Insufficient stock for ${messItem.name}! Available: ${cur ? cur.quantity : 0} ${messItem.uom}, Requested: ${quantityIssued} ${messItem.uom}` });
     }
-
-    // Decrement stock
-    messItem.quantity -= Number(quantityIssued);
-    await messItem.save();
 
     const newSupply = await DailyGroceriesSupply.create({
       itemName: messItem.name,
@@ -792,14 +745,12 @@ router.post('/vegetable-logs', protect, authorize('admin', 'mess', 'mess_staff')
       return res.status(400).json({ message: 'Item category must be VEGETABLE' });
     }
 
-    // Validate sufficient stock
-    if (messItem.quantity < totalToReduce) {
-      return res.status(400).json({ message: `Insufficient stock for ${messItem.name}! Available: ${messItem.quantity} ${messItem.uom}, Requested: ${totalToReduce} ${messItem.uom}` });
+    // Atomic decrement: only succeeds if enough stock is still there
+    const takenVeg = await MessItem.findOneAndUpdate({ _id: item, quantity: { $gte: totalToReduce } }, { $inc: { quantity: -totalToReduce } });
+    if (!takenVeg) {
+      const cur = await MessItem.findById(item).select('quantity');
+      return res.status(400).json({ message: `Insufficient stock for ${messItem.name}! Available: ${cur ? cur.quantity : 0} ${messItem.uom}, Requested: ${totalToReduce} ${messItem.uom}` });
     }
-
-    // Decrement stock
-    messItem.quantity -= totalToReduce;
-    await messItem.save();
 
     const newLog = await MessVegetableLog.create({
       item,

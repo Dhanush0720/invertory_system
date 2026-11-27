@@ -5,6 +5,7 @@ const Distribution = require('../models/Distribution');
 const AuditLog = require('../models/AuditLog');
 const { protect, authorize } = require('../middleware/auth');
 const { escapeRegex, sanitizeItemPayload, parseExcelDate } = require('../utils/validation');
+const { invalidateStatsCache } = require('./dashboard');
 
 // ── Helper: batch aggregation for all items (replaces N+1 per-item queries)
 async function buildDistMap(itemIds) {
@@ -164,6 +165,7 @@ router.post('/', protect, authorize('admin', 'staff'), async (req, res) => {
       actionType: 'CREATED',
       notes: `Item ${item.itemName} created`
     });
+    invalidateStatsCache();
     res.status(201).json(item);
   } catch (err) { res.status(400).json({ message: err.message }); }
 });
@@ -196,6 +198,7 @@ router.put('/:id', protect, authorize('admin', 'staff'), async (req, res) => {
         ? `Item updated. Qty adjusted: ${existingItem.quantityPurchased} -> ${item.quantityPurchased}. Reason: ${req.body.varianceReason}`
         : `Item ${item.itemName} updated`
     });
+    invalidateStatsCache();
     res.json(item);
   } catch (err) { res.status(400).json({ message: err.message }); }
 });
@@ -217,8 +220,103 @@ router.delete('/:id', protect, authorize('admin'), async (req, res) => {
       actionType: 'DELETED',
       notes: `Item ${item.itemName} deleted. Reason: ${varianceReason}`
     });
+    invalidateStatsCache();
     res.json({ message: 'Item deleted' });
   } catch (err) { res.status(500).json({ message: err.message }); }
+});
+
+// POST /api/items/bulk-delete
+router.post('/bulk-delete', protect, authorize('admin'), async (req, res) => {
+  try {
+    const { ids, reason } = req.body;
+    if (!Array.isArray(ids) || !ids.length) {
+      return res.status(400).json({ message: 'No item IDs provided for bulk deletion.' });
+    }
+    const varianceReason = reason || 'Bulk deletion by admin';
+
+    const itemsToDelete = await Item.find({ _id: { $in: ids } });
+    if (!itemsToDelete.length) {
+      return res.status(404).json({ message: 'No matching items found to delete.' });
+    }
+
+    await Item.deleteMany({ _id: { $in: ids } });
+    await Distribution.deleteMany({ item: { $in: ids } });
+
+    const auditLogs = itemsToDelete.map(item => ({
+      item: item._id,
+      performedBy: req.user._id,
+      actionType: 'DELETED',
+      notes: `Item ${item.itemName} deleted in bulk. Reason: ${varianceReason}`
+    }));
+    await AuditLog.insertMany(auditLogs, { ordered: false });
+    invalidateStatsCache();
+
+    res.json({ success: true, count: itemsToDelete.length, message: `Successfully deleted ${itemsToDelete.length} items.` });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// POST /api/items/bulk-distribute
+router.post('/bulk-distribute', protect, authorize('admin', 'staff'), async (req, res) => {
+  try {
+    const { items, department, authorisedBy, dateOfDistribution, remarks } = req.body;
+    if (!Array.isArray(items) || !items.length) {
+      return res.status(400).json({ message: 'No items provided for distribution.' });
+    }
+    if (!department || !department.trim()) {
+      return res.status(400).json({ message: 'Target department is required.' });
+    }
+
+    const distDate = dateOfDistribution ? new Date(dateOfDistribution) : new Date();
+    const distRecords = [];
+    const auditLogs = [];
+
+    for (const distItem of items) {
+      const { itemId, quantity } = distItem;
+      const qty = parseFloat(quantity);
+      if (!itemId || !qty || qty <= 0) continue;
+
+      const itemDoc = await Item.findById(itemId);
+      if (!itemDoc) continue;
+
+      const currentRemaining = itemDoc.quantityRemaining !== undefined ? itemDoc.quantityRemaining : itemDoc.quantityPurchased;
+      if (qty > currentRemaining) {
+        return res.status(400).json({ message: `Cannot distribute ${qty} of "${itemDoc.itemName}". Only ${currentRemaining} available in stock.` });
+      }
+
+      itemDoc.quantityRemaining = currentRemaining - qty;
+      await itemDoc.save();
+
+      distRecords.push({
+        item: itemDoc._id,
+        quantityDistributed: qty,
+        dateOfDistribution: distDate,
+        distributedToDepartment: department.trim(),
+        authorisedBy: (authorisedBy || req.user.name || 'Admin').trim(),
+        remarks: remarks || 'Bulk distributed',
+        uom: itemDoc.uom,
+        distributedBy: req.user._id
+      });
+
+      auditLogs.push({
+        item: itemDoc._id,
+        performedBy: req.user._id,
+        actionType: 'DISTRIBUTED',
+        notes: `Bulk distributed ${qty} ${itemDoc.uom || ''} to ${department}.`
+      });
+    }
+
+    if (distRecords.length > 0) {
+      await Distribution.insertMany(distRecords, { ordered: false });
+      await AuditLog.insertMany(auditLogs, { ordered: false });
+    }
+    invalidateStatsCache();
+
+    res.json({ success: true, count: distRecords.length, message: `Successfully distributed ${distRecords.length} items to ${department}.` });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
 });
 
 // POST /api/items/bulk-import  — optimized: batch-prepare then insertMany
@@ -318,6 +416,7 @@ router.post('/bulk-import', protect, authorize('admin', 'staff'), async (req, re
     });
 
     if (toInsertDist.length) await Distribution.insertMany(toInsertDist, { ordered: false });
+    invalidateStatsCache();
 
     res.json({ total: items.length, imported: succeeded.length, failed: failed.length, succeeded, errors: failed });
   } catch (err) { res.status(500).json({ message: err.message }); }

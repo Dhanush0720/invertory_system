@@ -1,346 +1,164 @@
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { COLLEGE_NAME, COLLEGE_SUB, LOGO_PATH } from '../config/logo';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import CommandPalette from './CommandPalette';
+import { Icon } from './ui';
+import { useLang } from '../i18n';
+import { opsAPI } from '../api';
 
-const navItems = [
-  { to: '/', label: 'Dashboard', icon: '◈', emoji: '📊', exact: true, desc: 'Analytics & Overview' },
-  { to: '/inventory', label: 'Inventory', icon: '▣', emoji: '📦', desc: 'Items & Stock' },
-  { to: '/distributions', label: 'Distributions', icon: '⊞', emoji: '🚚', desc: 'Issue & Return' },
-  { to: '/mess', label: 'Mess Management', icon: '⊠', emoji: '🍽️', desc: 'Kitchen & Grocery' },
+const OPS = ['admin', 'staff', 'mess', 'viewer'];
+const NAV = [
+  { group: 'nav.group.operations', items: [
+    { to: '/', key: 'nav.today', icon: 'today', end: true, roles: OPS },
+    { to: '/staff', key: 'nav.staff', icon: 'users', roles: OPS },
+    { to: '/orders', key: 'nav.orders', icon: 'cart', roles: OPS },
+    { to: '/inbox', key: 'nav.inbox', icon: 'inbox', badge: true, roles: OPS },
+    { to: '/quick-entry', key: 'nav.quick', icon: 'bolt', roles: ['admin', 'staff', 'mess', 'mess_staff'] }
+  ] },
+  { group: 'nav.group.stock', items: [
+    { to: '/mess', key: 'nav.mess', icon: 'utensils', roles: ['admin', 'staff', 'viewer', 'mess', 'mess_staff'] },
+    { to: '/stock-count', key: 'nav.count', icon: 'clipboard', roles: ['admin', 'mess', 'mess_staff'] },
+    { to: '/inventory', key: 'nav.inventory', icon: 'box', roles: ['admin', 'staff', 'viewer'] },
+    { to: '/distributions', key: 'nav.distributions', icon: 'truck', roles: ['admin', 'staff', 'viewer'] },
+    { to: '/dashboard', key: 'nav.analytics', icon: 'chart', roles: ['admin', 'staff', 'viewer'] }
+  ] },
+  { group: 'nav.group.admin', items: [
+    { to: '/users', key: 'nav.users', icon: 'shield', roles: ['admin'] },
+    { to: '/master', key: 'nav.master', icon: 'settings', roles: ['admin'] },
+    { to: '/audit-logs', key: 'nav.audit', icon: 'clipboard', roles: ['admin'], hideInDemo: true }
+  ] }
 ];
-
-const adminItems = [
-  { to: '/users', label: 'User Management', emoji: '👥', desc: 'Access Control' },
-  { to: '/master', label: 'Master Data', emoji: '⚙️', desc: 'Vendors, Departments' },
-  { to: '/audit-logs', label: 'Audit Logs', emoji: '🛡️', desc: 'System Activity' },
-];
+const BOTTOM = { mess_staff: ['/quick-entry', '/mess', '/stock-count'], default: ['/', '/staff', '/orders', '/quick-entry', '/inbox'] };
 
 export default function Layout() {
   const { user, logout } = useAuth();
+  const { t, lang, setLang } = useLang();
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [theme, setTheme] = useState(localStorage.getItem('theme') || 'dark');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(localStorage.getItem('sidebarCollapsed') === 'true');
   const [deferredPrompt, setDeferredPrompt] = useState(null);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [unread, setUnread] = useState(0);
+  const isDemoActive = localStorage.getItem('isDemo') === 'true';
+  const role = user?.role;
+
+  const groups = useMemo(() => NAV
+    .map((g) => ({ ...g, items: g.items.filter((i) => i.roles.includes(role) && !(isDemoActive && i.hideInDemo)) }))
+    .filter((g) => g.items.length), [role, isDemoActive]);
+  const allowed = useMemo(() => groups.flatMap((g) => g.items.map((i) => i.to)), [groups]);
+
+  useEffect(() => {
+    const h = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setCmdOpen((p) => !p); } };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, []);
+  useEffect(() => {
+    const h = (e) => { e.preventDefault(); setDeferredPrompt(e); };
+    window.addEventListener('beforeinstallprompt', h);
+    return () => window.removeEventListener('beforeinstallprompt', h);
+  }, []);
+  useEffect(() => { document.body.className = theme; localStorage.setItem('theme', theme); }, [theme]);
+  useEffect(() => { localStorage.setItem('sidebarCollapsed', sidebarCollapsed); }, [sidebarCollapsed]);
+  useEffect(() => { setMobileMenuOpen(false); }, [location.pathname]);
+
+  // Keep every role inside the screens it is allowed to see
+  useEffect(() => {
+    if (user && !allowed.includes(location.pathname)) navigate(role === 'mess_staff' ? '/quick-entry' : '/', { replace: true });
+  }, [user, role, allowed, location.pathname, navigate]);
+
+  // Unread inbox badge
+  useEffect(() => {
+    if (isDemoActive || !OPS.includes(role)) return undefined;
+    let alive = true;
+    const poll = () => opsAPI.inbox().then((r) => alive && setUnread(r.data.length)).catch(() => {});
+    poll();
+    const id = setInterval(poll, 60000);
+    return () => { alive = false; clearInterval(id); };
+  }, [role, isDemoActive, location.pathname]);
 
   const isMobile = window.innerWidth <= 768;
-  const effectiveCollapsed = sidebarCollapsed && !isMobile;
-
-  useEffect(() => {
-    const handleBeforeInstallPrompt = (e) => {
-      e.preventDefault();
-      setDeferredPrompt(e);
-    };
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-    return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-  }, []);
-
-  const handleInstallClick = async () => {
-    if (!deferredPrompt) return;
-    deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
-    console.log(`User response to install prompt: ${outcome}`);
-    setDeferredPrompt(null);
-  };
-
-  useEffect(() => {
-    document.body.className = theme;
-    localStorage.setItem('theme', theme);
-  }, [theme]);
-
-  useEffect(() => {
-    localStorage.setItem('sidebarCollapsed', sidebarCollapsed);
-  }, [sidebarCollapsed]);
-
-  useEffect(() => {
-    if ((user?.role === 'mess' || user?.role === 'mess_staff') && location.pathname !== '/mess') {
-      navigate('/mess', { replace: true });
-    }
-  }, [user, location.pathname, navigate]);
-
+  const collapsed = sidebarCollapsed && !isMobile;
   const handleLogout = () => { logout(); navigate('/login'); };
-  const isDemoActive = localStorage.getItem('isDemo') === 'true';
-
+  const handleInstall = async () => { if (!deferredPrompt) return; deferredPrompt.prompt(); await deferredPrompt.userChoice; setDeferredPrompt(null); };
   const handleResetDemo = () => {
     if (window.confirm('Reset all demo data in localStorage back to default values?')) {
-      localStorage.removeItem('demo_items');
-      localStorage.removeItem('demo_distributions');
-      localStorage.removeItem('demo_alerts');
-      localStorage.removeItem('demo_audit');
-      localStorage.removeItem('demo_vendors');
-      localStorage.removeItem('demo_departments');
-      localStorage.removeItem('demo_particulars');
-      localStorage.removeItem('demo_mess_items');
-      localStorage.removeItem('demo_mess_logs');
-      localStorage.removeItem('demo_mess_menu');
+      ['items', 'distributions', 'alerts', 'audit', 'vendors', 'departments', 'particulars', 'mess_items', 'mess_logs', 'mess_menu'].forEach((k) => localStorage.removeItem(`demo_${k}`));
       window.location.reload();
     }
   };
-  const filteredAdminItems = isDemoActive
-    ? adminItems.filter(item => item.to !== '/audit-logs')
-    : adminItems;
-  const initials = user?.name?.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
-
+  const initials = user?.name?.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2);
   const roleColors = { admin: 'var(--accent)', staff: 'var(--info)', viewer: 'var(--purple)', mess: 'var(--accent)', mess_staff: '#ec4899' };
-  const roleColor = roleColors[user?.role] || 'var(--text3)';
+  const bottomPaths = (BOTTOM[role] || BOTTOM.default).filter((p) => allowed.includes(p));
+  const flat = groups.flatMap((g) => g.items);
 
   return (
-    <div className={`app-layout ${effectiveCollapsed ? 'collapsed' : ''}`}>
+    <div className={`app-layout ${collapsed ? 'collapsed' : ''}`}>
+      {mobileMenuOpen && <div className="sidebar-overlay" onClick={() => setMobileMenuOpen(false)} />}
       <aside className={`sidebar ${mobileMenuOpen ? 'sidebar-open' : ''}`}>
-
-        {/* Logo Block */}
-        <div className="sidebar-logo" style={{ display: 'flex', flexDirection: 'column', alignItems: effectiveCollapsed ? 'center' : 'flex-start' }}>
+        <div className="sidebar-logo" style={{ display: 'flex', flexDirection: 'column', alignItems: collapsed ? 'center' : 'flex-start' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', marginBottom: 12 }}>
-            <img src={LOGO_PATH} alt="Logo" style={{ height: 36, width: 36, borderRadius: '8px', objectFit: 'contain' }} />
-            {!effectiveCollapsed && (
-              <button
-                onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: 'var(--text3)',
-                  cursor: 'pointer',
-                  fontSize: 15,
-                  padding: '6px',
-                  borderRadius: 'var(--radius-sm)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  transition: 'all var(--transition)'
-                }}
-                className="collapse-toggle-btn"
-                title="Collapse Sidebar"
-              >
-                ⇠
-              </button>
-            )}
+            <img src={LOGO_PATH} alt="Logo" style={{ height: 36, width: 36, borderRadius: 8, objectFit: 'contain' }} />
+            {!collapsed && <button className="icon-btn collapse-toggle-btn" onClick={() => setSidebarCollapsed(true)} title="Collapse sidebar" aria-label="Collapse sidebar"><Icon name="chevL" size={16} /></button>}
           </div>
-          {effectiveCollapsed ? (
-            <button
-              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: 'var(--text3)',
-                cursor: 'pointer',
-                fontSize: 15,
-                padding: '6px',
-                borderRadius: 'var(--radius-sm)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                transition: 'all var(--transition)',
-                marginTop: 8
-              }}
-              className="collapse-toggle-btn"
-              title="Expand Sidebar"
-            >
-              ➔
-            </button>
-          ) : (
-            <>
-              <h2 style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)', lineHeight: 1.4, letterSpacing: '-0.2px' }}>
-                {COLLEGE_NAME}
-              </h2>
-              <p className="sidebar-subtitle" style={{ fontSize: 10, color: 'var(--text3)', marginTop: 5, textTransform: 'uppercase', letterSpacing: '0.8px', fontWeight: 500 }}>
-                {COLLEGE_SUB}
-              </p>
-            </>
-          )}
-          {/* Status dot */}
-          <div className="system-status" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 12 }}>
-            <div style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--success)', boxShadow: '0 0 6px var(--success)', flexShrink: 0 }} />
-            <span style={{ fontSize: 10, color: 'var(--text3)', letterSpacing: '0.5px' }}>System Online</span>
-          </div>
+          {collapsed ? (
+            <button className="icon-btn collapse-toggle-btn" onClick={() => setSidebarCollapsed(false)} title="Expand sidebar" aria-label="Expand sidebar"><Icon name="chevR" size={16} /></button>
+          ) : (<><h2>{COLLEGE_NAME}</h2><p className="sidebar-subtitle">{COLLEGE_SUB}</p></>)}
         </div>
 
-        {/* Navigation */}
-        <nav className="nav-section">
-          <div className="nav-label">Main Navigation</div>
-          {navItems.filter(item => {
-            if (user?.role === 'mess' || user?.role === 'mess_staff') {
-              return item.to === '/mess';
-            }
-            return true;
-          }).map(item => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.exact}
-              className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-              onClick={() => setMobileMenuOpen(false)}
-              title={effectiveCollapsed ? item.label : ""}
-            >
-              <span style={{ fontSize: 18 }} className="icon">{item.emoji}</span>
-              <div style={{ flex: 1 }} className="nav-text">
-                <div style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.2 }}>{item.label}</div>
-                <div style={{ fontSize: 10, opacity: 0.6, marginTop: 1, fontWeight: 400 }}>{item.desc}</div>
-              </div>
-            </NavLink>
-          ))}
-
-          {user?.role === 'admin' && (
-            <>
-              <div className="nav-label" style={{ marginTop: 20 }}>Administration</div>
-              {filteredAdminItems.map(item => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-                  onClick={() => setMobileMenuOpen(false)}
-                  title={effectiveCollapsed ? item.label : ""}
-                >
-                  <span style={{ fontSize: 18 }} className="icon">{item.emoji}</span>
-                  <div style={{ flex: 1 }} className="nav-text">
-                    <div style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.2 }}>{item.label}</div>
-                    <div style={{ fontSize: 10, opacity: 0.6, marginTop: 1, fontWeight: 400 }}>{item.desc}</div>
-                  </div>
+        <nav className="nav-section" aria-label="Main">
+          {groups.map((g) => (
+            <div key={g.group}>
+              <div className="nav-label">{t(g.group)}</div>
+              {g.items.map((i) => (
+                <NavLink key={i.to} to={i.to} end={i.end} className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`} title={collapsed ? t(i.key) : undefined}>
+                  <span className="icon"><Icon name={i.icon} size={18} /></span>
+                  <span>{t(i.key)}</span>
+                  {i.badge && unread > 0 && <span className="nav-badge">{unread > 99 ? '99+' : unread}</span>}
                 </NavLink>
               ))}
-            </>
-          )}
+            </div>
+          ))}
         </nav>
 
-        {/* Footer — User Card */}
         <div className="sidebar-footer">
-          {/* Version Tag */}
-          <div className="version-row" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, padding: '0 2px', width: '100%' }}>
-            <span style={{ fontSize: 10, color: 'var(--text3)', letterSpacing: '0.5px' }}>INVENTORY SYSTEM</span>
-            <span style={{ fontSize: 10, background: 'var(--accent-subtle)', color: 'var(--accent)', padding: '2px 7px', borderRadius: 20, border: '1px solid var(--border)', fontWeight: 600 }}>v3.0</span>
+          {isDemoActive && !collapsed && <button className="ui-btn ui-btn-sm" style={{ width: '100%', marginBottom: 8 }} onClick={handleResetDemo}>Reset demo data</button>}
+          {deferredPrompt && !collapsed && <button className="ui-btn ui-btn-sm ui-btn-primary" style={{ width: '100%', marginBottom: 8 }} onClick={handleInstall}>Install app</button>}
+          <div style={{ display: 'flex', gap: 8, marginBottom: 10, justifyContent: collapsed ? 'center' : 'space-between', alignItems: 'center' }}>
+            <button className="lang-btn" onClick={() => setLang(lang === 'en' ? 'te' : 'en')} aria-label="Switch language">{t('lang.switch')}</button>
+            <button className="icon-btn" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="Toggle theme" title="Toggle theme"><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={17} /></button>
           </div>
-
-          {/* PWA Install Button */}
-          {deferredPrompt && !effectiveCollapsed && (
-            <button
-              onClick={handleInstallClick}
-              style={{
-                width: '100%',
-                marginBottom: 12,
-                background: 'linear-gradient(135deg, var(--accent), #ea580c)',
-                color: '#fff',
-                border: 'none',
-                borderRadius: 'var(--radius-sm)',
-                padding: '8px 12px',
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 6,
-                transition: 'transform 0.2s, box-shadow 0.2s',
-                boxShadow: '0 4px 12px rgba(94, 106, 210, 0.25)',
-                fontFamily: 'var(--font-heading)'
-              }}
-              onMouseOver={(e) => e.currentTarget.style.transform = 'translateY(-1px)'}
-              onMouseOut={(e) => e.currentTarget.style.transform = 'none'}
-            >
-              📱 Install Application
-            </button>
-          )}
-
           <div className="user-card">
-            <div className="user-avatar">{initials}</div>
-            <div className="user-info">
-              <div className="name">{user?.name}</div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 2 }}>
-                <div style={{ width: 5, height: 5, borderRadius: '50%', background: roleColor, boxShadow: `0 0 4px ${roleColor}` }} />
-                <span style={{ fontSize: 11, color: 'var(--text3)', textTransform: 'capitalize', fontWeight: 500 }}>{user?.role}</span>
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 4, alignItems: 'center' }} className="footer-actions">
-              <button
-                type="button"
-                className="theme-toggle-btn"
-                onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-                style={{
-                  background: 'none', border: 'none',
-                  color: 'var(--text3)', cursor: 'pointer',
-                  fontSize: 14, padding: '6px',
-                  borderRadius: 'var(--radius-sm)',
-                  transition: 'all var(--transition)',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center'
-                }}
-                title={theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
-              >
-                {theme === 'dark' ? '☀️' : '🌙'}
-              </button>
-              <button className="logout-btn" onClick={handleLogout} title="Logout" style={{ padding: '6px' }}>
-                🚪
-              </button>
-            </div>
+            <div className="user-avatar" style={{ background: `color-mix(in srgb, ${roleColors[role] || 'var(--text3)'} 18%, transparent)`, color: roleColors[role] || 'var(--text3)' }}>{initials}</div>
+            {!collapsed && <div className="user-info"><div style={{ fontSize: 13, fontWeight: 600 }}>{user?.name}</div><div style={{ fontSize: 11, color: roleColors[role], textTransform: 'capitalize' }}>{role?.replace('_', ' ')}</div></div>}
+            <button className="icon-btn" onClick={handleLogout} title="Sign out" aria-label="Sign out"><Icon name="logout" size={17} /></button>
           </div>
         </div>
       </aside>
 
       <main className="main-content">
-        {/* Mobile Topbar */}
-        <div className="topbar">
-          <button className="hamburger" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>
-            <span></span><span></span><span></span>
-          </button>
-          <div style={{ fontSize: 13, color: 'var(--text3)', fontWeight: 500 }}>
-            College Inventory
-          </div>
+        <div className="topbar" style={{ alignItems: 'center', gap: 10, justifyContent: 'space-between' }}>
+          <button className="icon-btn" onClick={() => setMobileMenuOpen(true)} aria-label="Open menu"><Icon name="menu" size={20} /></button>
+          <strong style={{ fontFamily: 'var(--font-heading)', fontSize: 14 }}>{t(flat.find((i) => (i.end ? location.pathname === i.to : location.pathname.startsWith(i.to)))?.key || 'nav.today')}</strong>
+          <button className="lang-btn" onClick={() => setLang(lang === 'en' ? 'te' : 'en')}>{t('lang.switch')}</button>
         </div>
-
-        {isDemoActive && (
-          <div style={{
-            background: 'linear-gradient(90deg, var(--accent-subtle), transparent)',
-            borderBottom: '1px solid var(--border)',
-            padding: '10px 24px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 16,
-            flexWrap: 'wrap',
-            zIndex: 10
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{
-                background: 'var(--accent-glow)',
-                border: '1px solid var(--accent)',
-                color: 'var(--accent-hover)',
-                fontSize: 10,
-                fontWeight: 800,
-                padding: '2px 8px',
-                borderRadius: 20,
-                letterSpacing: '0.5px'
-              }}>🧪 DEMO MODE</span>
-              <span style={{ fontSize: 12.5, color: 'var(--text2)', fontWeight: 500 }}>
-                You are exploring as a guest. All operations are running client-side with <strong>localStorage</strong> database simulation.
-              </span>
-            </div>
-            <button
-              onClick={handleResetDemo}
-              style={{
-                background: 'rgba(255,255,255,0.05)',
-                border: '1px solid var(--border)',
-                color: 'var(--text)',
-                fontSize: 11,
-                fontWeight: 600,
-                padding: '5px 12px',
-                borderRadius: 8,
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-                fontFamily: 'var(--font-heading)'
-              }}
-              onMouseOver={e => e.currentTarget.style.background = 'rgba(240,64,64,0.15)'}
-              onMouseOut={e => e.currentTarget.style.background = 'rgba(255,255,255,0.05)'}
-            >
-              🔄 Reset Demo Data
-            </button>
-          </div>
-        )}
-
+        {isDemoActive && <div className="ui-banner warn" style={{ margin: '12px 16px 0' }}><Icon name="alert" size={16} /><div>Demo mode: data is stored in this browser only. Sign in to use the live system.</div></div>}
         <Outlet />
       </main>
 
-      {mobileMenuOpen && (
-        <div className="sidebar-overlay" onClick={() => setMobileMenuOpen(false)} />
+      {bottomPaths.length > 0 && (
+        <nav className="bottom-nav" aria-label="Quick navigation">
+          {bottomPaths.map((p) => { const i = flat.find((x) => x.to === p); return (
+            <NavLink key={p} to={p} end={i.end} className={({ isActive }) => (isActive ? 'active' : '')}>
+              <Icon name={i.icon} size={21} />{t(i.key)}
+              {i.badge && unread > 0 && <span className="nav-badge">{unread > 99 ? '99+' : unread}</span>}
+            </NavLink>
+          ); })}
+        </nav>
       )}
+      <CommandPalette isOpen={cmdOpen} onClose={() => setCmdOpen(false)} />
     </div>
   );
 }
