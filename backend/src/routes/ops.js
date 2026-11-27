@@ -22,7 +22,8 @@ const READ = [...MANAGE, 'viewer'];
 router.get('/today', protect, authorize(...READ), route(async (req, res) => {
   const data = await buildDigestData();
   const alerts = await Alert.find({ status: 'active' }).sort({ severity: 1, createdAt: -1 }).limit(20);
-  res.json({ ...data, alerts, text: digestText(data), whatsapp: { configured: !!(cfg.wa.token && cfg.wa.phoneId) || !!cfg.wa.callmebotKey, managerSet: !!cfg.managerPhone } });
+  const waConfigured = !!(cfg.wa.token && cfg.wa.phoneId) || !!cfg.wa.callmebotKey || !!(cfg.openwa && cfg.openwa.url && cfg.openwa.apiKey);
+  res.json({ ...data, alerts, text: digestText(data), whatsapp: { configured: waConfigured, managerSet: !!cfg.managerPhone } });
 }));
 
 router.get('/inbox', protect, authorize(...READ), route(async (req, res) => {

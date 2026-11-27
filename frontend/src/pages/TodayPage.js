@@ -57,13 +57,6 @@ export default function TodayPage() {
         )}
       </div>
 
-      {user?.role === 'admin' && !data.whatsapp.configured && (
-        <div className="ui-banner warn"><Icon name="alert" size={18} /><div>{t('today.waSetup')} <span style={{ color: 'var(--text3)' }}>(WA_TOKEN, WA_PHONE_ID, WA_VERIFY_TOKEN, WA_APP_SECRET)</span></div></div>
-      )}
-      {user?.role === 'admin' && data.whatsapp.configured && !data.whatsapp.managerSet && (
-        <div className="ui-banner warn"><Icon name="alert" size={18} /><div>{t('today.waManager')}</div></div>
-      )}
-
       <div className="ui-grid ui-grid-kpi" style={{ marginBottom: 16 }}>
         <Kpi icon="users" tone="ok" label={t('today.kpi.checkedIn')} value={`${checkedIn}/${onDuty.length}`} />
         <Kpi icon="alert" tone={attentionCount ? 'bad' : 'ok'} label={t('today.kpi.attention')} value={attentionCount} />
@@ -137,6 +130,17 @@ export default function TodayPage() {
           ))}
         </Card>
       </div>
+
+      {user?.role === 'admin' && (!data.whatsapp.configured || !data.whatsapp.managerSet) && (
+        <div style={{ marginTop: 24, padding: '10px 14px', borderRadius: 8, background: 'var(--card-bg, rgba(255,255,255,0.03))', border: '1px solid var(--border)', display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--text3)' }}>
+          <span style={{ color: '#eab308', display: 'flex', alignItems: 'center' }} title="Troubleshoot notice">
+            <Icon name="alert" size={15} />
+          </span>
+          <span>
+            {!data.whatsapp.configured ? t('today.waSetup') : t('today.waManager')}
+          </span>
+        </div>
+      )}
     </div>
   );
 }
