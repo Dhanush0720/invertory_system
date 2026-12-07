@@ -3,7 +3,7 @@ const router = express.Router();
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const { protect, authorize } = require('../middleware/auth');
-const { USER_ROLES, isStrongPassword, isValidEmail, normalizeEmail, sanitizeText } = require('../utils/validation');
+const { USER_ROLES, isStrongPassword, isValidObjectId, isValidEmail, normalizeEmail, sanitizeText } = require('../utils/validation');
 
 async function ensureActiveAdminRemains(targetUserId) {
   const remainingAdmins = await User.countDocuments({
@@ -16,7 +16,7 @@ async function ensureActiveAdminRemains(targetUserId) {
 
 router.get('/', protect, authorize('admin'), async (req, res) => {
   try {
-    const users = await User.find().select('-password').sort('-createdAt');
+    const users = await User.find().select('-password -resetPasswordToken -resetPasswordExpire').sort('-createdAt');
     res.json(users);
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -50,6 +50,7 @@ router.post('/', protect, authorize('admin'), async (req, res) => {
 
 router.put('/:id', protect, authorize('admin'), async (req, res) => {
   try {
+    if (!isValidObjectId(req.params.id)) return res.status(400).json({ message: 'Invalid user id' });
     const existingUser = await User.findById(req.params.id).select('role isActive');
     if (!existingUser) return res.status(404).json({ message: 'User not found' });
 
@@ -74,6 +75,7 @@ router.put('/:id', protect, authorize('admin'), async (req, res) => {
         return res.status(400).json({ message: 'Password must be at least 10 characters and include upper, lower, number, and symbol' });
       }
       updates.password = await bcrypt.hash(req.body.password, 12);
+      updates.passwordChangedAt = new Date(); // signs out that user's existing sessions
     }
 
     const demotingAdmin = existingUser.role === 'admin' && updates.role && updates.role !== 'admin';
@@ -86,7 +88,7 @@ router.put('/:id', protect, authorize('admin'), async (req, res) => {
       return res.status(400).json({ message: 'You cannot deactivate your own account' });
     }
 
-    const user = await User.findByIdAndUpdate(req.params.id, updates, { new: true }).select('-password');
+    const user = await User.findByIdAndUpdate(req.params.id, updates, { new: true }).select('-password -resetPasswordToken -resetPasswordExpire');
     res.json(user);
   } catch (err) {
     res.status(400).json({ message: err.message });
@@ -95,6 +97,7 @@ router.put('/:id', protect, authorize('admin'), async (req, res) => {
 
 router.delete('/:id', protect, authorize('admin'), async (req, res) => {
   try {
+    if (!isValidObjectId(req.params.id)) return res.status(400).json({ message: 'Invalid user id' });
     if (req.params.id === req.user._id.toString()) {
       return res.status(400).json({ message: 'Cannot delete your own account' });
     }

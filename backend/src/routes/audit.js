@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const AuditLog = require('../models/AuditLog');
 const { protect, authorize } = require('../middleware/auth');
+const { escapeRegex, sanitizeText } = require('../utils/validation');
 
 // GET /api/audit
 // Fetch audit logs with pagination, only accessible to admins
@@ -11,7 +12,10 @@ router.get('/', protect, authorize('admin'), async (req, res) => {
     const limit = Math.min(200, parseInt(req.query.limit) || 50);
     const skip = (page - 1) * limit;
 
-    const { actionType, search } = req.query;
+    // Query values are user input: force them to plain strings and escape them before using them as regexes.
+    const actionType = sanitizeText(req.query.actionType, { max: 60 });
+    const rawSearch = sanitizeText(req.query.search, { max: 100 });
+    const search = rawSearch ? escapeRegex(rawSearch) : '';
     let query = {};
 
     if (actionType) {
@@ -53,7 +57,8 @@ router.get('/', protect, authorize('admin'), async (req, res) => {
       limit
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error('audit list failed:', err);
+    res.status(500).json({ message: 'Failed to load audit logs' });
   }
 });
 

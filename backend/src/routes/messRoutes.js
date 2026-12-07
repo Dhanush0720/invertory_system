@@ -12,6 +12,11 @@ const StockAdjustment = require('../models/StockAdjustment');
 const HttpError = require('../services/httpError');
 const { applyConsumption } = require('../services/consumption');
 const { buildForecast } = require('../services/forecast');
+const { escapeRegex, isValidObjectId } = require('../utils/validation');
+
+// Case-insensitive exact name match. Names come from uploaded spreadsheets, so they must be escaped
+// before being used in a regex (otherwise "(a+)+$" freezes the server, or ".*" matches every item).
+const exactNameRegex = (name) => new RegExp(`^${escapeRegex(name)}$`, 'i');
 
 const fail = (res, err, fallback = 'Request failed') =>
   err instanceof HttpError ? res.status(err.status).json({ message: err.message }) :
@@ -20,6 +25,7 @@ const fail = (res, err, fallback = 'Request failed') =>
 
 // Fields staff may edit on a catalog item. Quantity changes go through adjustStock() so they are always recorded.
 const ITEM_FIELDS = ['name', 'nameTelugu', 'aliases', 'category', 'uom', 'unitWeightKg', 'costPerUnit', 'vendor', 'leadTimeDays'];
+const SERVED_LOG_FIELDS = ['date', 'mealType', 'itemsNames', 'foodLeftOver', 'feedback', 'boysHostel', 'girlsHostel', 'externals', 'trainers', 'guestsFaculty', 'staffWardens', 'others'];
 
 async function adjustStock(item, newQty, reason, kind, userId) {
   const qty = Number(newQty);
@@ -70,14 +76,29 @@ router.get('/items', protect, async (req, res) => {
 // POST /api/mess/items - Add a new catalog item
 router.post('/items', protect, authorize('admin', 'mess', 'mess_staff'), async (req, res) => {
   try {
-    if (req.user.role !== 'admin') {
-      delete req.body.threshold;
+    // Only copy known, editable fields. Never pass req.body straight to the database (mass assignment).
+    const data = {};
+    for (const k of ITEM_FIELDS) if (req.body[k] !== undefined) data[k] = req.body[k];
+    if (req.body.quantity !== undefined) {
+      const qty = Number(req.body.quantity);
+      if (!Number.isFinite(qty) || qty < 0) return res.status(400).json({ message: 'Quantity must be 0 or more' });
+      data.quantity = qty;
     }
-    const newItem = await MessItem.create(req.body);
+    if (req.user.role === 'admin' && req.body.threshold !== undefined) {
+      const threshold = Number(req.body.threshold);
+      if (!Number.isFinite(threshold) || threshold < 0) return res.status(400).json({ message: 'Threshold must be 0 or more' });
+      data.threshold = threshold;
+    }
+    if (['admin', 'mess'].includes(req.user.role) && ['auto', 'manual'].includes(req.body.thresholdMode)) {
+      data.thresholdMode = req.body.thresholdMode;
+    }
+    if (data.vendor !== undefined && data.vendor !== null && data.vendor !== '' && !isValidObjectId(data.vendor)) {
+      return res.status(400).json({ message: 'Invalid vendor' });
+    }
+    if (data.vendor === '') delete data.vendor;
+    const newItem = await MessItem.create(data);
     res.status(201).json(newItem);
-  } catch (err) {
-    res.status(400).json({ message: err.message || 'Failed to add mess item' });
-  }
+  } catch (err) { fail(res, err, 'Failed to add mess item'); }
 });
 
 // PUT /api/mess/items/:id - Update item details (whitelisted). Quantity changes require a reason and are recorded.
@@ -114,6 +135,7 @@ router.post('/items/:id/count', protect, authorize('admin', 'mess', 'mess_staff'
 // GET /api/mess/adjustments - history of stock corrections / counts
 router.get('/adjustments', protect, authorize('admin', 'mess', 'mess_staff'), async (req, res) => {
   try {
+    if (req.query.item && !isValidObjectId(req.query.item)) return res.status(400).json({ message: 'Invalid item id' });
     const q = req.query.item ? { item: req.query.item } : {};
     res.json(await StockAdjustment.find(q).sort('-createdAt').limit(200).populate('item', 'name uom').populate('by', 'name'));
   } catch (err) { fail(res, err); }
@@ -278,14 +300,12 @@ router.get('/served-logs', protect, async (req, res) => {
 // POST /api/mess/served-logs - Log a served meal
 router.post('/served-logs', protect, authorize('admin', 'mess', 'mess_staff'), async (req, res) => {
   try {
-    const newLog = await MessServedLog.create({
-      ...req.body,
-      recordedBy: req.user._id
-    });
+    // Whitelist fields; total is always computed by the model, and recordedBy is always the caller.
+    const data = { recordedBy: req.user._id };
+    for (const k of SERVED_LOG_FIELDS) if (req.body[k] !== undefined) data[k] = req.body[k];
+    const newLog = await MessServedLog.create(data);
     res.status(201).json(newLog);
-  } catch (err) {
-    res.status(400).json({ message: err.message || 'Failed to log served meal' });
-  }
+  } catch (err) { fail(res, err, 'Failed to log served meal'); }
 });
 
 // DELETE /api/mess/served-logs/:id - Delete a served meal log
@@ -336,7 +356,7 @@ router.post('/bulk-import-items', protect, authorize('admin', 'mess'), async (re
         const nameTelugu = (row.nameTelugu || '').toString().trim() || undefined;
 
         // Check if exists
-        let itemDoc = await MessItem.findOne({ name: { $regex: new RegExp(`^${name}$`, 'i') } });
+        let itemDoc = await MessItem.findOne({ name: exactNameRegex(name) });
         if (itemDoc) {
           // Merge / update quantity
           itemDoc.quantity += quantity;
@@ -398,7 +418,7 @@ router.post('/bulk-import-purchases', protect, authorize('admin', 'mess'), async
         const particulars = (row.particulars || '').toString().trim() || undefined;
 
         // Resolve MessItem
-        let itemDoc = await MessItem.findOne({ name: { $regex: new RegExp(`^${itemName}$`, 'i') } });
+        let itemDoc = await MessItem.findOne({ name: exactNameRegex(itemName) });
         if (!itemDoc) {
           // Create a placeholder item in the catalog
           itemDoc = await MessItem.create({
@@ -471,7 +491,7 @@ router.post('/bulk-import-consumption', protect, authorize('admin', 'mess'), asy
 
         const uom = normalizeUOM(row.uom);
         // Resolve MessItem
-        let itemDoc = await MessItem.findOne({ name: { $regex: new RegExp(`^${itemName}$`, 'i') } });
+        let itemDoc = await MessItem.findOne({ name: exactNameRegex(itemName) });
         if (!itemDoc) {
           // Create placeholder
           itemDoc = await MessItem.create({
@@ -666,7 +686,7 @@ router.post('/groceries-supplies/bulk-import', protect, authorize('admin', 'mess
         const issuedBy = (row.issuedBy || 'N/A').toString().trim();
         const dateIssued = row.dateIssued || new Date().toISOString();
 
-        const messItem = await MessItem.findOne({ name: new RegExp('^' + itemName + '$', 'i') });
+        const messItem = await MessItem.findOne({ name: exactNameRegex(itemName) });
         if (!messItem) throw new Error(`Item "${itemName}" not found in catalog`);
 
         if (messItem.quantity < quantityIssued) {

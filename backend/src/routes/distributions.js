@@ -4,15 +4,21 @@ const Distribution = require('../models/Distribution');
 const Item = require('../models/Item');
 const AuditLog = require('../models/AuditLog');
 const { protect, authorize } = require('../middleware/auth');
-const { parsePositiveNumber, sanitizeDistributionPayload } = require('../utils/validation');
+const { escapeRegex, isValidObjectId, parsePositiveNumber, sanitizeDistributionPayload, sanitizeText } = require('../utils/validation');
 
 // GET /api/distributions
 router.get('/', protect, async (req, res) => {
   try {
-    const { itemId, department, startDate, endDate, search } = req.query;
+    const { itemId, startDate, endDate } = req.query;
+    // Escape user text before it becomes a regex (prevents ReDoS and wildcard tricks).
+    const department = sanitizeText(req.query.department, { max: 120 });
+    const search = sanitizeText(req.query.search, { max: 100 });
     let query = {};
-    if (itemId) query.item = itemId;
-    if (department) query.distributedToDepartment = { $regex: department, $options: 'i' };
+    if (itemId) {
+      if (!isValidObjectId(itemId)) return res.status(400).json({ message: 'Invalid item id' });
+      query.item = itemId;
+    }
+    if (department) query.distributedToDepartment = { $regex: escapeRegex(department), $options: 'i' };
 
     if (startDate || endDate) {
       query.dateOfDistribution = {};
@@ -26,7 +32,7 @@ router.get('/', protect, async (req, res) => {
 
     if (search) {
       const Item = require('../models/Item');
-      const items = await Item.find({ itemName: { $regex: search, $options: 'i' } }).select('_id');
+      const items = await Item.find({ itemName: { $regex: escapeRegex(search), $options: 'i' } }).select('_id');
       const itemIds = items.map(i => i._id);
       query.item = { $in: itemIds };
     }

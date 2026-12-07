@@ -10,10 +10,12 @@ const { isValidObjectId } = require('../utils/validation');
 
 const MANAGE = ['admin', 'mess'];
 const READ = [...MANAGE, 'mess_staff', 'staff', 'viewer'];
+const ORDER_STATUSES = SupplierOrder.schema.path('status').enumValues;
 const needId = (req) => { if (!isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid id'); return req.params.id; };
 
 router.get('/', protect, authorize(...READ), route(async (req, res) => {
-  const q = req.query.status ? { status: req.query.status } : {};
+  // Only accept known status values, so the query can never carry operators or objects.
+  const q = ORDER_STATUSES.includes(req.query.status) ? { status: req.query.status } : {};
   res.json(await SupplierOrder.find(q).sort('-createdAt').limit(100).populate('vendor', 'name phone'));
 }));
 

@@ -92,7 +92,7 @@ router.post('/item/:id', protect, authorize('admin', 'staff'), upload.single('do
   } catch (e) {
     cleanupUploadedFile(req.file);
     console.error(e);
-    res.status(500).json({ error: e.message || 'File upload failed' });
+    res.status(500).json({ error: 'File upload failed' });
   }
 });
 

@@ -49,6 +49,8 @@ function parseUsageText(text) {
 }
 
 /** Free-text fallback (e.g. a sentence, or Telugu words). Returns the same shape as parseUsageText or null. */
+const MAX_AI_ENTRIES = 20;
+const MAX_AI_QTY = 5000;
 async function parseWithGemini(text) {
   if (!process.env.GEMINI_API_KEY) return null;
   try {
@@ -56,7 +58,10 @@ async function parseWithGemini(text) {
     const model = new GoogleGenerativeAI(process.env.GEMINI_API_KEY).getGenerativeModel({ model: cfg.geminiModel, generationConfig: { responseMimeType: 'application/json' } });
     const prompt = `Extract kitchen ingredient usage from this message (English/Telugu/Hinglish). Return ONLY JSON: {"mealType":"BREAKFAST|LUNCH|SNACKS|DINNER|null","entries":[{"name":"english item name","qty":number,"unit":"kg|g|l|ml|pack|bag|nos|"}]}. Do not invent items.\nMessage: ${JSON.stringify(text)}`;
     const out = JSON.parse((await model.generateContent(prompt)).response.text());
-    const entries = (out.entries || []).filter((e) => e.name && Number(e.qty) > 0).map((e) => ({ raw: `${e.name} ${e.qty}${e.unit || ''}`, name: String(e.name), qty: Number(e.qty), unit: unitOf(e.unit) || '' }));
+    // The model's output is untrusted (the message text can contain prompt injection): keep only a small
+    // number of entries with sane quantities. Every name is still matched against the real stock list later.
+    const entries = (Array.isArray(out.entries) ? out.entries : []).slice(0, MAX_AI_ENTRIES)
+      .filter((e) => e && typeof e.name === 'string' && e.name.length <= 60 && Number(e.qty) > 0 && Number(e.qty) <= MAX_AI_QTY).map((e) => ({ raw: `${e.name} ${e.qty}${e.unit || ''}`, name: String(e.name), qty: Number(e.qty), unit: unitOf(e.unit) || '' }));
     return { mealType: MEALS[String(out.mealType || '').toLowerCase()] || undefined, entries, problems: [] };
   } catch (e) {
     console.error('Gemini usage parse failed:', e.message);

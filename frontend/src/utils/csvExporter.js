@@ -20,7 +20,10 @@ export const exportToCSV = (data, filename, headersMap) => {
       }
       
       // Escape inner quotes and wrap in quotes to preserve formatting
-      const strVal = String(val === undefined || val === null ? '' : val).replace(/"/g, '""');
+      let strVal = String(val === undefined || val === null ? '' : val).replace(/"/g, '""');
+      // CSV/formula injection: text starting with = + - @ (or tab/CR) runs as a formula in Excel.
+      // Prefix it with ' so it is shown as text. Real numbers (e.g. -5) are left alone.
+      if (typeof val !== 'number' && /^[=+\-@\t\r]/.test(strVal)) strVal = `'${strVal}`;
       return `"${strVal}"`;
     });
     csvRows.push(values.join(','));

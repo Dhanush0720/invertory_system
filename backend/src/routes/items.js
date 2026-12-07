@@ -4,7 +4,7 @@ const Item = require('../models/Item');
 const Distribution = require('../models/Distribution');
 const AuditLog = require('../models/AuditLog');
 const { protect, authorize } = require('../middleware/auth');
-const { escapeRegex, sanitizeItemPayload, parseExcelDate } = require('../utils/validation');
+const { escapeRegex, sanitizeItemPayload, parseExcelDate, sanitizeText } = require('../utils/validation');
 const { invalidateStatsCache } = require('./dashboard');
 
 // ── Helper: batch aggregation for all items (replaces N+1 per-item queries)
@@ -22,7 +22,9 @@ async function buildDistMap(itemIds) {
 // GET /api/items  (supports ?page=1&limit=50&segment=&search=)
 router.get('/', protect, async (req, res) => {
   try {
-    const { segment, search, startDate, endDate } = req.query;
+    const { startDate, endDate } = req.query;
+    const segment = sanitizeText(req.query.segment, { max: 80 });
+    const search = sanitizeText(req.query.search, { max: 100 });
     const page = Math.max(1, parseInt(req.query.page) || 1);
     const limit = Math.min(200, parseInt(req.query.limit) || 50);
     const skip = (page - 1) * limit;
@@ -116,9 +118,9 @@ router.get('/', protect, async (req, res) => {
 // GET /api/items/autocomplete
 router.get('/autocomplete', protect, async (req, res) => {
   try {
-    const q = req.query.q || '';
-    if (!q.trim()) return res.json([]);
-    const results = await Item.find({ itemName: { $regex: q, $options: 'i' } })
+    const q = sanitizeText(req.query.q, { max: 100 });
+    if (!q) return res.json([]);
+    const results = await Item.find({ itemName: { $regex: escapeRegex(q), $options: 'i' } })
       .select('itemName segment company uom')
       .limit(10)
       .lean();

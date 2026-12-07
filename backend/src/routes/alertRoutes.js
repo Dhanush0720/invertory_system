@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const Alert = require('../models/Alert');
 const { protect, authorize } = require('../middleware/auth');
-const { sanitizeText } = require('../utils/validation');
+const { isValidObjectId, sanitizeText } = require('../utils/validation');
 const { askNirvahana } = require('../utils/agentService');
 
 // GET all active alerts
@@ -20,6 +20,7 @@ router.get('/', protect, async (req, res) => {
 router.post('/:id/resolve', protect, authorize('admin', 'staff'), async (req, res) => {
   try {
     const { id } = req.params;
+    if (!isValidObjectId(id)) return res.status(400).json({ error: 'Invalid alert id' });
     await Alert.findByIdAndUpdate(id, { status: 'resolved' });
     res.status(200).json({ message: 'Action executed and alert resolved.' });
   } catch (error) {
@@ -42,7 +43,7 @@ router.post('/ask', protect, async (req, res) => {
     return res.json({ answer, source });
   } catch (e) {
     console.error('Ask Nirvahana Error:', e);
-    res.status(500).json({ error: e.message || 'Nirvahana is temporarily unavailable.' });
+    res.status(500).json({ error: 'Nirvahana is temporarily unavailable.' });
   }
 });
 
