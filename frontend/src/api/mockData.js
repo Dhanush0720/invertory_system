@@ -351,6 +351,8 @@ export const mockAuthAPI = {
     return simulateLatency({ message: `Demo mode: no WhatsApp is sent. Your code is ${code}.` });
   },
   resetPassword: (login, code, password) => {
+    const strong = typeof password === 'string' && password.length >= 10 && /[a-z]/.test(password) && /[A-Z]/.test(password) && /\d/.test(password) && /[^A-Za-z0-9]/.test(password);
+    if (!strong) return Promise.reject({ response: { data: { message: 'Password must be at least 10 characters and include upper, lower, number, and symbol' } } });
     if (code !== localStorage.getItem('demo_reset_code') || String(login || '').toLowerCase() !== localStorage.getItem('demo_reset_login')) {
       return Promise.reject({ response: { data: { message: 'Wrong or expired code. Ask for a new code.' } } });
     }

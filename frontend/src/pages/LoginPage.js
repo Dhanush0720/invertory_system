@@ -13,6 +13,9 @@ import { Icon } from '../components/ui';
   two-option switch flips the form sideways.
 */
 
+// Same rule the server enforces (backend utils/validation isStrongPassword), checked here so people see it before sending.
+const isStrongPassword = (p) => typeof p === 'string' && p.length >= 10 && /[a-z]/.test(p) && /[A-Z]/.test(p) && /\d/.test(p) && /[^A-Za-z0-9]/.test(p);
+
 const TEXT = {
   en: {
     hello: 'Hello there', helloSub: "Forgot your password? We'll send a 6-digit code to your WhatsApp.",
@@ -105,6 +108,7 @@ export default function LoginPage() {
   const handleRegister = async (e) => {
     e.preventDefault();
     clearMsgs();
+    if (!isStrongPassword(regPassword)) { setError(T.pwRule); return; }
     if (regPassword !== regConfirmPassword) { setError(T.mismatch); return; }
     setLoading(true);
     try {
@@ -138,6 +142,7 @@ export default function LoginPage() {
   const handleResetPassword = async (e) => {
     e.preventDefault();
     clearMsgs();
+    if (!isStrongPassword(newPassword)) { setError(T.pwRule); return; }
     if (newPassword !== confirmNewPassword) { setError(T.mismatch); return; }
     setLoading(true);
     try {
