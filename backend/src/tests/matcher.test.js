@@ -75,3 +75,28 @@ test('leave text parsing', () => {
   assert.deepEqual(parseLeaveText('leave 2026-11-02', '2026-10-27').from, '2026-11-02');
   assert.equal(parseLeaveText('సెలవు రేపు', '2026-10-27').from, '2026-10-28');
 });
+
+// ── spoken Telugu (Quick Entry voice) ──
+const { wordsToDigits } = require('../services/spokenNumbers');
+test('Telugu number words become digits', () => {
+  assert.equal(wordsToDigits('బియ్యం నలభై కిలోలు'), 'బియ్యం 40 కిలోలు');
+  assert.equal(wordsToDigits('బియ్యం ఇరవై ఐదు కిలోలు'), 'బియ్యం 25 కిలోలు');
+  assert.equal(wordsToDigits('రెండు వందల యాభై గ్రాములు'), '250 గ్రాములు');
+  assert.equal(wordsToDigits('నూనె రెండున్నర లీటర్లు'), 'నూనె 2.5 లీటర్లు');
+  assert.equal(wordsToDigits('ఉప్పు అరకిలో'), 'ఉప్పు 0.5 కిలో');
+  assert.equal(wordsToDigits('ఉప్పు అర కిలో'), 'ఉప్పు 0.5 కిలో');
+  assert.equal(wordsToDigits('పావు కిలో పసుపు'), '0.25 కిలో పసుపు');
+  assert.equal(wordsToDigits('rice forty five kg'), 'rice 45 kg');
+  assert.equal(wordsToDigits('rice 40kg'), 'rice 40kg');
+});
+test('spoken Telugu usage without commas parses into lines', () => {
+  const r = parseUsageText('ఈరోజు మధ్యాహ్నం బియ్యం నలభై కిలోలు నూనె ఐదు లీటర్లు వాడాము');
+  assert.equal(r.mealType, 'LUNCH');
+  assert.deepEqual(r.entries.map((e) => [e.name, e.qty, e.unit]), [['బియ్యం', 40, 'kg'], ['నూనె', 5, 'l']]);
+  assert.equal(r.problems.length, 0);
+  const r2 = parseUsageText('బియ్యం అర కిలో మరియు టమాటా పది కిలోలు');
+  assert.deepEqual(r2.entries.map((e) => [e.name, e.qty, e.unit]), [['బియ్యం', 0.5, 'kg'], ['టమాటా', 10, 'kg']]);
+  const r3 = parseUsageText('40 kg rice 5 l oil');
+  assert.deepEqual(r3.entries.map((e) => [e.name, e.qty, e.unit]), [['rice', 40, 'kg'], ['oil', 5, 'l']]);
+  assert.deepEqual(parseUsageText('rice 40kg, oil 5L').entries.map((e) => e.qty), [40, 5]);
+});

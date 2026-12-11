@@ -43,8 +43,8 @@ export const authAPI = {
   login: (data) => isDemo() ? mockAuthAPI.login(data) : API.post('/auth/login', data),
   register: (data) => isDemo() ? mockAuthAPI.register(data) : API.post('/auth/register', data),
   me: () => isDemo() ? mockAuthAPI.me() : API.get('/auth/me'),
-  forgotPassword: (email) => isDemo() ? mockAuthAPI.forgotPassword(email) : API.post('/auth/forgot-password', { email }),
-  resetPassword: (token, password) => isDemo() ? mockAuthAPI.resetPassword(token, password) : API.post(`/auth/reset-password/${token}`, { password }),
+  forgotPassword: (login) => isDemo() ? mockAuthAPI.forgotPassword(login) : API.post('/auth/forgot-password', { login }),
+  resetPassword: (login, code, password) => isDemo() ? mockAuthAPI.resetPassword(login, code, password) : API.post('/auth/reset-password', { login, code, password }),
 };
 
 export const itemsAPI = {
@@ -111,6 +111,7 @@ export const messAPI = {
   updateMenuDay: (day, data) => isDemo() ? mockMessAPI.updateMenuDay(day, data) : API.put(`/mess/menu/${day}`, data),
   getForecast: (students) => isDemo() ? mockMessAPI.getForecast(students) : API.get('/mess/forecast', { params: { students } }),
   getPurchases: () => isDemo() ? mockMessAPI.getPurchases() : API.get('/mess/purchases'),
+  getItemHistory: (id) => isDemo() ? mockMessAPI.getItemHistory(id) : API.get(`/mess/items/${encodeURIComponent(id)}/history`),
   createPurchase: (data) => isDemo() ? mockMessAPI.createPurchase(data) : API.post('/mess/purchases', data),
   deletePurchase: (id) => isDemo() ? mockMessAPI.deletePurchase(id) : API.delete(`/mess/purchases/${id}`),
   getServedLogs: () => isDemo() ? mockMessAPI.getServedLogs() : API.get('/mess/served-logs'),
@@ -147,6 +148,12 @@ export const opsAPI = {
   markAllHandled: () => API.post('/ops/inbox/handled-all'),
   stockStatus: () => isDemo() ? demoData([]) : API.get('/ops/stock-status'),
   parseUsage: (text) => isDemo() ? demoData({ lines: [], problems: ['Quick entry needs a live server (not available in demo mode)'] }) : API.post('/ops/parse-usage', { text }),
+  voiceUsage: (blob) => {
+    if (isDemo()) return demoData({ lines: [], problems: ['Voice entry needs a live server (not available in demo mode)'] });
+    const fd = new FormData();
+    fd.append('audio', blob, `voice.${/mp4/.test(blob.type) ? 'm4a' : /ogg/.test(blob.type) ? 'ogg' : 'webm'}`);
+    return API.post('/ops/voice-usage', fd, { timeout: 45000 });
+  },
   sendDigest: () => API.post('/ops/digest/send'),
   runAgent: (digest = false) => API.post('/ops/agent/run', { digest })
 };

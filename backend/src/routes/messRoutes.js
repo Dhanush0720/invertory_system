@@ -142,6 +142,50 @@ router.get('/adjustments', protect, authorize('admin', 'mess', 'mess_staff'), as
 });
 
 // DELETE /api/mess/items/:id - Remove catalog item
+// GET /api/mess/items/:id/history -> one item's story: month by month how much was bought, used and spoiled
+// (last 12 months, India time) plus its most recent entries. Read-only.
+const monthOf = (field) => ({ $dateToString: { format: '%Y-%m', date: field, timezone: 'Asia/Kolkata' } });
+router.get('/items/:id/history', protect, async (req, res) => {
+  try {
+    if (!isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid item id');
+    const item = await MessItem.findById(req.params.id).lean();
+    if (!item) throw new HttpError(404, 'Item not found');
+    const oid = item._id;
+    const since = new Date(); since.setMonth(since.getMonth() - 11, 1); since.setHours(0, 0, 0, 0);
+    const [bought, used, spoiled, purchases, logs] = await Promise.all([
+      MessPurchase.aggregate([
+        { $match: { item: oid, purchaseDate: { $gte: since } } },
+        { $group: { _id: monthOf('$purchaseDate'), qty: { $sum: '$quantityPurchased' },
+          spent: { $sum: { $cond: [{ $gt: ['$totalCost', 0] }, '$totalCost', { $multiply: ['$quantityPurchased', { $ifNull: ['$unitPrice', 0] }] }] } } } }
+      ]),
+      MessConsumption.aggregate([
+        { $match: { date: { $gte: since }, 'itemsUsed.item': oid } }, { $unwind: '$itemsUsed' }, { $match: { 'itemsUsed.item': oid } },
+        { $group: { _id: monthOf('$date'), qty: { $sum: '$itemsUsed.qtyUsed' } } }
+      ]),
+      MessConsumption.aggregate([
+        { $match: { date: { $gte: since }, 'spoilage.item': oid } }, { $unwind: '$spoilage' }, { $match: { 'spoilage.item': oid } },
+        { $group: { _id: monthOf('$date'), qty: { $sum: '$spoilage.qtySpoiled' } } }
+      ]),
+      MessPurchase.find({ item: oid }).sort({ purchaseDate: -1 }).limit(15).lean(),
+      MessConsumption.find({ $or: [{ 'itemsUsed.item': oid }, { 'spoilage.item': oid }] }).sort({ date: -1 }).limit(15).lean()
+    ]);
+    const months = {};
+    const at = (m) => (months[m] = months[m] || { month: m, bought: 0, used: 0, spoiled: 0, spent: 0 });
+    bought.forEach((r) => { at(r._id).bought = r.qty; at(r._id).spent = r.spent; });
+    used.forEach((r) => { at(r._id).used = r.qty; });
+    spoiled.forEach((r) => { at(r._id).spoiled = r.qty; });
+    const same = (x) => String(x.item) === String(oid);
+    const recent = [
+      ...purchases.map((p) => ({ date: p.purchaseDate, kind: 'bought', qty: p.quantityPurchased, note: p.company || p.shopName || p.billNo || '' })),
+      ...logs.flatMap((l) => [
+        ...(l.itemsUsed || []).filter(same).map((u) => ({ date: l.date, kind: 'used', qty: u.qtyUsed, note: l.mealType || '' })),
+        ...(l.spoilage || []).filter(same).map((u) => ({ date: l.date, kind: 'spoiled', qty: u.qtySpoiled, note: u.reason || '' }))
+      ])
+    ].sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 15);
+    res.json({ item, months: Object.values(months).sort((a, b) => b.month.localeCompare(a.month)), recent });
+  } catch (err) { fail(res, err, 'Failed to load item history'); }
+});
+
 router.delete('/items/:id', protect, authorize('admin', 'mess'), async (req, res) => {
   try {
     const varianceReason = req.body.varianceReason || req.query.varianceReason;

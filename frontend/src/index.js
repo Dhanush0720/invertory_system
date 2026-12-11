@@ -2,7 +2,11 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
 import './theme.css';
+import './glass.css';
 import App from './App';
+
+// Apply the saved theme before anything renders (the sign-in page sits outside the app shell).
+document.body.className = localStorage.getItem('theme2') || 'light';
 
 // Global handler to catch ChunkLoadError (triggered when new deployment changes chunk hashes)
 window.addEventListener('error', (e) => {

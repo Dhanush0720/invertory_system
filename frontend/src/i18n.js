@@ -4,7 +4,7 @@ import { createContext, useContext, useState, useCallback, useMemo, createElemen
 // Please have a Telugu speaker review the wording before go-live.
 const dict = {
   en: {
-    'nav.today': 'Today', 'nav.analytics': 'Analytics', 'nav.inventory': 'Inventory', 'nav.distributions': 'Distributions',
+    'nav.today': 'Today', 'nav.analytics': 'Analytics', 'nav.inventory': 'Inventory', 'nav.distributions': 'Distributions', 'nav.alerts': 'Alerts',
     'nav.mess': 'Mess', 'nav.staff': 'Staff', 'nav.orders': 'Orders', 'nav.inbox': 'Inbox', 'nav.quick': 'Quick Entry', 'nav.count': 'Stock Count',
     'nav.users': 'Users', 'nav.master': 'Master Data', 'nav.audit': 'Audit Logs',
     'nav.group.operations': 'Operations', 'nav.group.stock': 'Stock', 'nav.group.admin': 'Administration',
@@ -33,10 +33,16 @@ const dict = {
     'quick.meal': 'Meal', 'quick.mic': 'Speak', 'quick.listening': 'Listening…', 'quick.logged': 'Logged', 'quick.left': 'left', 'quick.problems': 'Fix these first', 'quick.example': 'Example: rice 40kg, oil 5L',
     'meal.BREAKFAST': 'Breakfast', 'meal.LUNCH': 'Lunch', 'meal.SNACKS': 'Snacks', 'meal.DINNER': 'Dinner',
     'count.title': 'Stock Count', 'count.sub': 'Count what is really on the shelf. Differences are recorded.', 'count.expected': 'In system', 'count.counted': 'Counted', 'count.diff': 'Difference', 'count.reason': 'Reason / note', 'count.save': 'Save counts', 'count.saved': 'Counts saved', 'count.nothing': 'Enter at least one count',
+    'voice.mode.voice': 'Speak', 'voice.mode.type': 'Type', 'voice.tap': 'Tap and speak', 'voice.tapStop': 'Tap to stop', 'voice.thinking': 'Understanding…',
+    'voice.hint': 'Say the item and how much. Example: "rice forty kilos, oil five litres"', 'voice.ok': 'Save', 'voice.more': 'Say more', 'voice.again': 'Start over',
+    'voice.heard': 'Heard', 'voice.unclear': 'Did not understand', 'voice.sayAgain': 'Please say these again', 'voice.nothing': 'Nothing understood. Please speak again, slowly.',
+    'voice.saved': 'Saved', 'voice.confirm': 'Is this right?', 'voice.low': 'Not enough in stock', 'voice.noMic': 'Microphone is blocked. Allow the microphone for this site.',
+    'voice.fallback': 'Server voice is off. Using phone speech instead, tap again.', 'voice.listen': 'Listen',
+    'uom.Kg': 'kg', 'uom.Litre': 'litre', 'uom.Pack': 'packet', 'uom.Bag': 'bag', 'uom.Nos': 'pieces',
     'lang.switch': 'తెలుగు'
   },
   te: {
-    'nav.today': 'ఈ రోజు', 'nav.analytics': 'విశ్లేషణ', 'nav.inventory': 'ఇన్వెంటరీ', 'nav.distributions': 'పంపిణీలు',
+    'nav.today': 'ఈ రోజు', 'nav.analytics': 'విశ్లేషణ', 'nav.inventory': 'ఇన్వెంటరీ', 'nav.distributions': 'పంపిణీలు', 'nav.alerts': 'హెచ్చరికలు',
     'nav.mess': 'మెస్', 'nav.staff': 'సిబ్బంది', 'nav.orders': 'ఆర్డర్లు', 'nav.inbox': 'సందేశాలు', 'nav.quick': 'త్వరిత నమోదు', 'nav.count': 'స్టాక్ లెక్కింపు',
     'nav.users': 'వినియోగదారులు', 'nav.master': 'మాస్టర్ డేటా', 'nav.audit': 'ఆడిట్ లాగ్‌లు',
     'nav.group.operations': 'కార్యకలాపాలు', 'nav.group.stock': 'స్టాక్', 'nav.group.admin': 'నిర్వహణ',
@@ -65,6 +71,12 @@ const dict = {
     'quick.meal': 'భోజనం', 'quick.mic': 'మాట్లాడండి', 'quick.listening': 'వింటున్నాను…', 'quick.logged': 'నమోదు అయింది', 'quick.left': 'మిగిలింది', 'quick.problems': 'ముందు వీటిని సరిచేయండి', 'quick.example': 'ఉదా: rice 40kg, oil 5L',
     'meal.BREAKFAST': 'ఉదయం టిఫిన్', 'meal.LUNCH': 'మధ్యాహ్న భోజనం', 'meal.SNACKS': 'స్నాక్స్', 'meal.DINNER': 'రాత్రి భోజనం',
     'count.title': 'స్టాక్ లెక్కింపు', 'count.sub': 'అరలో నిజంగా ఉన్నది లెక్కించండి. తేడాలు నమోదు అవుతాయి.', 'count.expected': 'సిస్టమ్‌లో', 'count.counted': 'లెక్కించినది', 'count.diff': 'తేడా', 'count.reason': 'కారణం / గమనిక', 'count.save': 'లెక్కలు సేవ్ చేయి', 'count.saved': 'లెక్కలు సేవ్ అయ్యాయి', 'count.nothing': 'కనీసం ఒక లెక్క నమోదు చేయండి',
+    'voice.mode.voice': 'మాట్లాడండి', 'voice.mode.type': 'టైప్', 'voice.tap': 'నొక్కి చెప్పండి', 'voice.tapStop': 'ఆపడానికి నొక్కండి', 'voice.thinking': 'అర్థం చేసుకుంటున్నాను…',
+    'voice.hint': 'సరుకు పేరు, ఎంత వాడారో చెప్పండి. ఉదా: "బియ్యం నలభై కిలోలు, నూనె ఐదు లీటర్లు"', 'voice.ok': 'సరే', 'voice.more': 'ఇంకా చెప్పండి', 'voice.again': 'మళ్ళీ మొదలు',
+    'voice.heard': 'విన్నది', 'voice.unclear': 'అర్థం కాలేదు', 'voice.sayAgain': 'దయచేసి వీటిని మళ్ళీ చెప్పండి', 'voice.nothing': 'ఏమీ అర్థం కాలేదు. నెమ్మదిగా మళ్ళీ చెప్పండి.',
+    'voice.saved': 'నమోదు అయింది', 'voice.confirm': 'ఇది సరైనదేనా?', 'voice.low': 'స్టాక్ సరిపోదు', 'voice.noMic': 'మైక్ అనుమతి లేదు. ఈ సైట్‌కు మైక్ అనుమతించండి.',
+    'voice.fallback': 'సర్వర్ వాయిస్ లేదు. ఫోన్ వాయిస్ వాడుతున్నాం, మళ్ళీ నొక్కండి.', 'voice.listen': 'వినండి',
+    'uom.Kg': 'కిలోలు', 'uom.Litre': 'లీటర్లు', 'uom.Pack': 'ప్యాకెట్లు', 'uom.Bag': 'బస్తాలు', 'uom.Nos': 'ముక్కలు',
     'lang.switch': 'English'
   }
 };

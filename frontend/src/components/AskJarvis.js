@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { alertsAPI } from '../api';
+import { Icon } from './ui';
 
 const SUGGESTED_QUESTIONS = [
   "Which items are low on stock?",
@@ -17,12 +18,21 @@ const AskNirvahana = () => {
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
 
-  const [isMobile, setIsMobile] = useState(window.innerWidth <= 480);
+  const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
 
   useEffect(() => {
-    const handleResize = () => setIsMobile(window.innerWidth <= 480);
+    const handleResize = () => setIsMobile(window.innerWidth <= 768);
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  // On phones the open button lives in the top bar (Layout); it toggles the chat with this event
+  // and learns whether a chat is on the page from 'nirvahana:ask-ready'.
+  useEffect(() => {
+    const toggle = () => setIsOpen((o) => !o);
+    window.addEventListener('nirvahana:ask', toggle);
+    window.dispatchEvent(new CustomEvent('nirvahana:ask-ready', { detail: true }));
+    return () => { window.removeEventListener('nirvahana:ask', toggle); window.dispatchEvent(new CustomEvent('nirvahana:ask-ready', { detail: false })); };
   }, []);
 
   useEffect(() => {
@@ -52,7 +62,7 @@ const AskNirvahana = () => {
     } catch (err) {
       setMessages([...newMessages, {
         role: 'assistant',
-        text: '⚠️ Could not connect to the AI engine. Please check if Ollama is running locally.',
+        text: 'Could not connect to the AI engine. Please check if Ollama is running locally.',
         isError: true
       }]);
     } finally {
@@ -62,23 +72,23 @@ const AskNirvahana = () => {
 
   return (
     <>
-      {/* Floating Button */}
-      <button
+      {/* Floating Button (desktop only; phones use the top-bar button) */}
+      {!isMobile && <button
         onClick={() => setIsOpen(!isOpen)}
         style={{
           position: 'fixed',
-          bottom: isMobile ? '20px' : '28px',
-          right: isMobile ? '20px' : '28px',
+          bottom: '28px',
+          right: '28px',
           width: '58px',
           height: '58px',
           borderRadius: '20px',
           background: isOpen
             ? 'linear-gradient(135deg, #1d4ed8, #2563eb)'
-            : 'linear-gradient(135deg, #f97316, #c2500a)',
+            : 'linear-gradient(135deg, #C2410C, #9A3412)',
           border: 'none',
           boxShadow: isOpen
             ? '0 8px 32px rgba(37,99,235,0.5)'
-            : '0 8px 32px rgba(249,115,22,0.5)',
+            : 'inset 0 1px 0 rgba(255,255,255,.3), 0 8px 28px rgba(194,65,12,0.45)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -88,6 +98,7 @@ const AskNirvahana = () => {
           transform: isOpen ? 'rotate(90deg) scale(0.92)' : 'rotate(0deg) scale(1)',
         }}
         title="Ask Nirvahana"
+        aria-label={isOpen ? 'Close chat' : 'Ask Nirvahana'}
       >
         {isOpen ? (
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round">
@@ -109,16 +120,18 @@ const AskNirvahana = () => {
             pointerEvents: 'none',
           }} />
         )}
-      </button>
+      </button>}
 
       {/* Chat Panel */}
       {isOpen && (
         <div style={{
           position: 'fixed',
-          bottom: isMobile ? '90px' : '100px',
-          right: isMobile ? '16px' : '28px',
-          width: isMobile ? 'calc(100vw - 32px)' : '390px',
-          maxHeight: isMobile ? 'calc(100vh - 120px)' : '560px',
+          bottom: isMobile ? 'calc(96px + env(safe-area-inset-bottom))' : '100px', // above the capsule tab bar
+          right: isMobile ? '12px' : '28px',
+          width: isMobile ? 'calc(100vw - 24px)' : '390px',
+          maxHeight: isMobile ? 'calc(100dvh - 180px)' : '560px',
+          WebkitBackdropFilter: 'blur(22px) saturate(160%)',
+          backdropFilter: 'blur(22px) saturate(160%)',
           background: 'var(--chat-bg)',
           borderRadius: '24px',
           border: '1px solid var(--chat-border)',
@@ -176,7 +189,7 @@ const AskNirvahana = () => {
               }}
               onMouseOver={e => { e.currentTarget.style.background = 'var(--chat-header-bg)'; e.currentTarget.style.color = 'var(--chat-title)'; }}
               onMouseOut={e => { e.currentTarget.style.background = 'var(--chat-suggest-bg)'; e.currentTarget.style.color = 'var(--chat-status)'; }}
-            >✕</button>
+            ><Icon name="x" size={16} /></button>
           </div>
 
           {/* Messages Area */}

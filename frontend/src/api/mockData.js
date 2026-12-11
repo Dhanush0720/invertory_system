@@ -343,41 +343,23 @@ export const mockAuthAPI = {
     const user = JSON.parse(localStorage.getItem('user')) || { id: 'demo-user-id', name: 'Guest Explorer', email: 'guest@demo.com', role: 'admin' };
     return simulateLatency(user);
   },
-  forgotPassword: (email) => {
-    const list = getCollection(MOCK_USERS_KEY);
-    const user = list.find(u => u.email.toLowerCase() === email.toLowerCase());
-    if (!user) {
-      return simulateLatency({ message: 'If an account exists with that email, a password reset link has been generated.' });
-    }
-    const token = `demo-token-${Date.now()}`;
-    const url = `${window.location.origin}/reset-password/${token}`;
-    
-    localStorage.setItem('demo_reset_token', token);
-    localStorage.setItem('demo_reset_email', email);
-    
-    setTimeout(() => {
-      alert(`[Demo Mode Recovery Link]:\n\n${url}`);
-    }, 450);
-    
-    return simulateLatency({ message: 'Recovery link generated. Check the browser popup alert!' });
+  // Demo mode cannot send WhatsApp, so the code is shown in the message instead.
+  forgotPassword: (login) => {
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    localStorage.setItem('demo_reset_code', code);
+    localStorage.setItem('demo_reset_login', String(login || '').toLowerCase());
+    return simulateLatency({ message: `Demo mode: no WhatsApp is sent. Your code is ${code}.` });
   },
-  resetPassword: (token, password) => {
-    const savedToken = localStorage.getItem('demo_reset_token');
-    const savedEmail = localStorage.getItem('demo_reset_email');
-    if (!savedToken || savedToken !== token) {
-      return Promise.reject({ response: { data: { message: 'Invalid or expired recovery token.' } } });
+  resetPassword: (login, code, password) => {
+    if (code !== localStorage.getItem('demo_reset_code') || String(login || '').toLowerCase() !== localStorage.getItem('demo_reset_login')) {
+      return Promise.reject({ response: { data: { message: 'Wrong or expired code. Ask for a new code.' } } });
     }
-    
     const list = getCollection(MOCK_USERS_KEY);
-    const idx = list.findIndex(u => u.email.toLowerCase() === savedEmail.toLowerCase());
-    if (idx !== -1) {
-      list[idx].password = password;
-      setCollection(MOCK_USERS_KEY, list);
-    }
-    
-    localStorage.removeItem('demo_reset_token');
-    localStorage.removeItem('demo_reset_email');
-    return simulateLatency({ message: 'Password reset successful!' });
+    const idx = list.findIndex(u => u.email.toLowerCase() === String(login).toLowerCase());
+    if (idx !== -1) { list[idx].password = password; setCollection(MOCK_USERS_KEY, list); }
+    localStorage.removeItem('demo_reset_code');
+    localStorage.removeItem('demo_reset_login');
+    return simulateLatency({ message: 'Password changed. You can sign in now.' });
   }
 };
 
@@ -536,7 +518,9 @@ export const mockItemsAPI = {
 export const mockDistributionsAPI = {
   getAll: (params = {}) => {
     let list = getCollection(MOCK_DISTS_KEY);
-    const { search, startDate, endDate } = params;
+    const { search, startDate, endDate, itemId } = params;
+
+    if (itemId) list = list.filter(d => (d.item?._id || d.item) === itemId);
 
     if (search) {
       const q = search.toLowerCase();
@@ -812,7 +796,7 @@ export const mockAlertsAPI = {
           _id: `mess-alert-oos-${item._id}`,
           severity: 'High',
           issue_type: 'Mess Stockout',
-          message: `🍽️ Mess item "${item.name}" is OUT OF STOCK (0 ${item.uom} remaining).`,
+          message: `Mess item "${item.name}" is OUT OF STOCK (0 ${item.uom} remaining).`,
           recommended_action: `Purchase ${item.threshold * 2} ${item.uom} of ${item.name} from the local supplier immediately.`,
           action_code: 'AUTO_ORDER',
           item_id: item._id
@@ -822,7 +806,7 @@ export const mockAlertsAPI = {
           _id: `mess-alert-low-${item._id}`,
           severity: 'Medium',
           issue_type: 'Mess Low Stock',
-          message: `🍽️ Mess item "${item.name}" is running low: ${item.quantity} ${item.uom} remaining (threshold: ${item.threshold}).`,
+          message: `Mess item "${item.name}" is running low: ${item.quantity} ${item.uom} remaining (threshold: ${item.threshold}).`,
           recommended_action: `Restock ${item.name} before the next weekly menu cycle.`,
           action_code: 'AUDIT',
           item_id: item._id
@@ -870,7 +854,7 @@ export const mockAlertsAPI = {
       });
 
       if (lowItems.length > 0) {
-        answer = `🔍 Based on live inventory audits, I found ${lowItems.length} items with critical/low stock levels:\n\n` +
+        answer = `Based on live inventory audits, I found ${lowItems.length} items with critical/low stock levels:\n\n` +
           lowItems.map(i => {
             const itemDists = dists.filter(d => d.item?._id === i._id || d.item === i._id);
             const distSum = itemDists.reduce((acc, curr) => acc + (curr.quantityDistributed || 0), 0);
@@ -878,7 +862,7 @@ export const mockAlertsAPI = {
             return `• *${i.itemName}* (${i.segment}): ${remaining} remaining (Total purchased: ${i.quantityPurchased})`;
           }).join('\n') + `\n\nI suggest placing a restock order via vendor email drafts in the Alert Panel.`;
       } else {
-        answer = `✅ All inventory items are currently in healthy stock. No stockouts detected!`;
+        answer = `All inventory items are currently in healthy stock. No stockouts detected!`;
       }
     } else if (q.includes('department') || q.includes('department uses the most') || q.includes('most items')) {
       const deptCounts = {};
@@ -889,16 +873,16 @@ export const mockAlertsAPI = {
 
       const sortedDepts = Object.entries(deptCounts).sort((a,b) => b[1] - a[1]);
       if (sortedDepts.length > 0) {
-        answer = `🏢 Department Material Distribution Audit:\n\n` +
+        answer = `Department Material Distribution Audit:\n\n` +
           `The department with the highest consumption volume is *${sortedDepts[0][0]}*, having consumed *${sortedDepts[0][1]}* units of material.\n\n` +
           `Full Department Breakdown:\n` +
           sortedDepts.map(([dept, qty], idx) => `${idx+1}. *${dept}*: ${qty.toLocaleString()} units`).join('\n');
       } else {
-        answer = `🏢 No department distributions recorded in the system yet.`;
+        answer = `No department distributions recorded in the system yet.`;
       }
     } else if (q.includes('value') || q.includes('cost') || q.includes('total spend') || q.includes('worth')) {
       const totalValue = items.reduce((acc, curr) => acc + (curr.totalCost || 0), 0);
-      answer = `💰 Inventory Valuation Audit:\n\n` +
+      answer = `Inventory Valuation Audit:\n\n` +
         `The total cumulative asset valuation of all items registered in the college inventory system is *₹${totalValue.toLocaleString('en-IN')}*.\n\n` +
         `Top 3 Segments by Investment:\n` +
         items.reduce((acc, item) => {
@@ -910,7 +894,7 @@ export const mockAlertsAPI = {
         }, []).sort((a,b) => b.cost - a.cost).slice(0, 3).map((item, idx) => `• *${item.seg}*: ₹${item.cost.toLocaleString('en-IN')}`).join('\n');
     } else {
       // General NLP reply
-      answer = `👋 Hello! I am Nirvahana AI. I've audited the local college database and everything looks healthy.\n\n` +
+      answer = `Hello! I am Nirvahana AI. I've audited the local college database and everything looks healthy.\n\n` +
         `Currently tracking *${items.length} items* across *${dists.length} distributions*. Total valuation stands at *₹${items.reduce((acc, c)=>acc+(c.totalCost||0), 0).toLocaleString('en-IN')}*.\n\n` +
         `Try asking me something like:\n` +
         `• "Which items are low on stock?"\n` +
@@ -990,7 +974,7 @@ export const mockAgentsAPI = {
   getForecast: () => {
     const items = getCollection(MOCK_ITEMS_KEY);
     const totalValue = items.reduce((acc, curr) => acc + (curr.totalCost || 0), 0);
-    const forecastText = `🔮 **Nirvahana 30-Day Budget Consumption Forecast**\n\n` +
+    const forecastText = `**Nirvahana 30-Day Budget Consumption Forecast**\n\n` +
       `• **Historical Velocity**: Averaging ₹${(totalValue * 0.05).toFixed(0)} consumption value per week.\n` +
       `• **Predictive Outlays**: We project *₹${(totalValue * 0.22).toFixed(0)}* in budget consumption over the next 30 days.\n` +
       `• **High Risk Items**: *Logitech C920 Webcams* (Current: 2 remaining) and *Whiteboard Markers* (Current: 4 remaining) are predicted to face total stockouts in *4 days* and *8 days* respectively under active curriculum distributions.\n\n` +
@@ -1121,6 +1105,26 @@ export const mockMessAPI = {
   },
   getPurchases: () => {
     return simulateLatency(getCollection(MOCK_MESS_PURCHASES_KEY));
+  },
+  // Same shape as GET /mess/items/:id/history, built from the demo collections.
+  getItemHistory: (id) => {
+    const item = getCollection(MOCK_MESS_ITEMS_KEY).find(i => i._id === id);
+    if (!item) return Promise.reject({ response: { data: { message: 'Item not found' } } });
+    const idOf = (x) => (x && typeof x === 'object' ? x._id : x);
+    const monthKey = (d) => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`; };
+    const months = {}; const recent = [];
+    const at = (m) => (months[m] = months[m] || { month: m, bought: 0, used: 0, spoiled: 0, spent: 0 });
+    getCollection(MOCK_MESS_PURCHASES_KEY).filter(p => idOf(p.item) === id).forEach(p => {
+      const m = at(monthKey(p.purchaseDate)); const q = Number(p.quantityPurchased) || 0;
+      m.bought += q; m.spent += Number(p.totalCost) || q * (Number(p.unitPrice) || 0);
+      recent.push({ date: p.purchaseDate, kind: 'bought', qty: q, note: p.company || p.shopName || '' });
+    });
+    getCollection(MOCK_MESS_LOGS_KEY).forEach(l => {
+      (l.itemsUsed || []).filter(u => idOf(u.item) === id).forEach(u => { at(monthKey(l.date)).used += Number(u.qtyUsed) || 0; recent.push({ date: l.date, kind: 'used', qty: u.qtyUsed, note: l.mealType || '' }); });
+      (l.spoilage || []).filter(u => idOf(u.item) === id).forEach(u => { at(monthKey(l.date)).spoiled += Number(u.qtySpoiled) || 0; recent.push({ date: l.date, kind: 'spoiled', qty: u.qtySpoiled, note: u.reason || '' }); });
+    });
+    recent.sort((a, b) => new Date(b.date) - new Date(a.date));
+    return simulateLatency({ item, months: Object.values(months).sort((a, b) => b.month.localeCompare(a.month)), recent: recent.slice(0, 15) });
   },
   createPurchase: (data) => {
     const list = getCollection(MOCK_MESS_PURCHASES_KEY);

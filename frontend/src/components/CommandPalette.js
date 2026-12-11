@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { itemsAPI } from '../api';
+import { Icon } from './ui';
 
 export default function CommandPalette({ isOpen, onClose }) {
   const [query, setQuery] = useState('');
@@ -26,22 +27,22 @@ export default function CommandPalette({ isOpen, onClose }) {
   // Global Navigation commands
   const navigationCommands = useMemo(() => {
     const list = [
-      { id: 'nav-today', title: 'Today', icon: '🏠', category: 'Navigation', shortcut: 'G T', action: () => navigate('/') },
-      { id: 'nav-dash', title: 'Analytics Dashboard', icon: '📊', category: 'Navigation', shortcut: 'G D', action: () => navigate('/dashboard') },
-      { id: 'nav-staff', title: 'Staff & Attendance', icon: '👥', category: 'Navigation', action: () => navigate('/staff') },
-      { id: 'nav-orders', title: 'Orders', icon: '🧾', category: 'Navigation', action: () => navigate('/orders') },
-      { id: 'nav-inbox', title: 'Inbox', icon: '📥', category: 'Navigation', action: () => navigate('/inbox') },
-      { id: 'nav-quick', title: 'Quick Entry (usage)', icon: '⚡', category: 'Navigation', action: () => navigate('/quick-entry') },
-      { id: 'nav-count', title: 'Stock Count', icon: '📋', category: 'Navigation', action: () => navigate('/stock-count') },
-      { id: 'nav-inv', title: 'Inventory Register', icon: '📦', category: 'Navigation', shortcut: 'G I', action: () => navigate('/inventory') },
-      { id: 'nav-dist', title: 'Distributions & Material Issue', icon: '🚚', category: 'Navigation', shortcut: 'G M', action: () => navigate('/distributions') },
-      { id: 'nav-mess', title: 'Mess Management', icon: '🍽️', category: 'Navigation', shortcut: 'G K', action: () => navigate('/mess') },
+      { id: 'nav-today', title: 'Today', icon: 'today', category: 'Navigation', shortcut: 'G T', action: () => navigate('/') },
+      { id: 'nav-dash', title: 'Analytics Dashboard', icon: 'chart', category: 'Navigation', shortcut: 'G D', action: () => navigate('/dashboard') },
+      { id: 'nav-staff', title: 'Staff & Attendance', icon: 'users', category: 'Navigation', action: () => navigate('/staff') },
+      { id: 'nav-orders', title: 'Orders', icon: 'cart', category: 'Navigation', action: () => navigate('/orders') },
+      { id: 'nav-inbox', title: 'Inbox', icon: 'inbox', category: 'Navigation', action: () => navigate('/inbox') },
+      { id: 'nav-quick', title: 'Quick Entry (usage)', icon: 'mic', category: 'Navigation', action: () => navigate('/quick-entry') },
+      { id: 'nav-count', title: 'Stock Count', icon: 'clipboard', category: 'Navigation', action: () => navigate('/stock-count') },
+      { id: 'nav-inv', title: 'Inventory Register', icon: 'box', category: 'Navigation', shortcut: 'G I', action: () => navigate('/inventory') },
+      { id: 'nav-dist', title: 'Distributions & Material Issue', icon: 'truck', category: 'Navigation', shortcut: 'G M', action: () => navigate('/distributions') },
+      { id: 'nav-mess', title: 'Mess Management', icon: 'utensils', category: 'Navigation', shortcut: 'G K', action: () => navigate('/mess') },
     ];
     if (user?.role === 'admin') {
       list.push(
-        { id: 'nav-users', title: 'User Management', icon: '👥', category: 'Navigation', action: () => navigate('/users') },
-        { id: 'nav-master', title: 'Master Data (Vendors & Depts)', icon: '⚙️', category: 'Navigation', action: () => navigate('/master') },
-        { id: 'nav-audit', title: 'System Audit Logs', icon: '🛡️', category: 'Navigation', action: () => navigate('/audit-logs') }
+        { id: 'nav-users', title: 'User Management', icon: 'users', category: 'Navigation', action: () => navigate('/users') },
+        { id: 'nav-master', title: 'Master Data (Vendors & Depts)', icon: 'settings', category: 'Navigation', action: () => navigate('/master') },
+        { id: 'nav-audit', title: 'System Audit Logs', icon: 'shield', category: 'Navigation', action: () => navigate('/audit-logs') }
       );
     }
     return list;
@@ -52,16 +53,13 @@ export default function CommandPalette({ isOpen, onClose }) {
     const list = [];
     if (user?.role === 'admin' || user?.role === 'staff') {
       list.push(
-        { id: 'act-add-item', title: 'Add New Inventory Item', icon: '➕', category: 'Quick Actions', action: () => navigate('/inventory?action=add') },
-        { id: 'act-dist-item', title: 'Issue Material to Department', icon: '🚚', category: 'Quick Actions', action: () => navigate('/inventory?action=distribute') }
+        { id: 'act-add-item', title: 'Add New Inventory Item', icon: 'plus', category: 'Quick Actions', action: () => navigate('/inventory?action=add') },
+        { id: 'act-dist-item', title: 'Issue Material to Department', icon: 'truck', category: 'Quick Actions', action: () => navigate('/inventory?action=distribute') }
       );
     }
     list.push(
-      { id: 'act-theme', title: 'Toggle Light / Dark Mode', icon: '🌓', category: 'Quick Actions', action: () => {
-        const current = localStorage.getItem('theme') || 'dark';
-        const next = current === 'dark' ? 'light' : 'dark';
-        localStorage.setItem('theme', next);
-        document.body.className = next;
+      { id: 'act-theme', title: 'Toggle Light / Dark Mode', icon: 'moon', category: 'Quick Actions', action: () => {
+        window.dispatchEvent(new Event('nirvahana:toggle-theme')); // the shell owns the theme
       }}
     );
     return list;
@@ -84,7 +82,7 @@ export default function CommandPalette({ isOpen, onClose }) {
           id: `item-${item._id}`,
           title: item.itemName,
           subtitle: `${item.segment || 'OTHER'} · Qty: ${item.quantityRemaining ?? item.quantityPurchased ?? 0} · Bill: ${item.billNo || '—'}`,
-          icon: '🏷️',
+          icon: 'tag',
           category: 'Matching Items',
           action: () => navigate(`/inventory?search=${encodeURIComponent(item.itemName)}`)
         })));
@@ -153,7 +151,7 @@ export default function CommandPalette({ isOpen, onClose }) {
       <div className="cmd-palette-modal" onClick={e => e.stopPropagation()}>
         {/* Search input bar */}
         <div className="cmd-palette-input-wrap">
-          <span className="cmd-palette-search-icon">🔍</span>
+          <span className="cmd-palette-search-icon"><Icon name="search" size={18} /></span>
           <input
             ref={inputRef}
             type="text"
@@ -165,7 +163,7 @@ export default function CommandPalette({ isOpen, onClose }) {
           />
           {searching && <div className="cmd-palette-spinner" />}
           {query && (
-            <button className="cmd-palette-clear" onClick={() => setQuery('')}>✕</button>
+            <button className="cmd-palette-clear" onClick={() => setQuery('')} aria-label="Clear search"><Icon name="x" size={14} /></button>
           )}
         </div>
 
@@ -173,7 +171,7 @@ export default function CommandPalette({ isOpen, onClose }) {
         <div className="cmd-palette-results" ref={listRef}>
           {filteredCommands.length === 0 ? (
             <div className="cmd-palette-empty">
-              <span style={{ fontSize: 24 }}>🔍</span>
+              <Icon name="search" size={24} />
               <p>No commands or items found for "{query}"</p>
               <span style={{ fontSize: 11, color: 'var(--text3)' }}>Try searching by segment, brand name, or bill number</span>
             </div>
@@ -191,7 +189,7 @@ export default function CommandPalette({ isOpen, onClose }) {
                   }}
                   onMouseEnter={() => setSelectedIndex(idx)}
                 >
-                  <div className="cmd-palette-item-icon">{cmd.icon}</div>
+                  <div className="cmd-palette-item-icon"><Icon name={cmd.icon} size={17} /></div>
                   <div className="cmd-palette-item-content">
                     <div className="cmd-palette-item-title">{cmd.title}</div>
                     {cmd.subtitle && (

@@ -38,7 +38,7 @@ router.get('/', protect, async (req, res) => {
     }
 
     const distributions = await Distribution.find(query)
-      .populate('item', 'itemName category uom')
+      .populate('item', 'itemName category segment uom')
       .populate('distributedBy', 'name')
       .sort('-dateOfDistribution');
     res.json(distributions);

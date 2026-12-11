@@ -7,6 +7,8 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { COLLEGE_NAME } from '../config/logo';
+import { Icon } from '../components/ui';
+import DistributionDetail from '../components/DistributionDetail';
 
 const PALETTE = ['#f97316','#3b82f6','#22c55e','#a855f7','#ec4899','#f59e0b','#06b6d4','#84cc16','#ef4444','#10b981'];
 
@@ -21,6 +23,7 @@ const fmtQty = (n) => {
 export default function DistributionsPage() {
   const { user } = useAuth();
   const [distributions, setDistributions] = useState([]);
+  const [openDist, setOpenDist] = useState(null); // the distribution whose details are showing
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [startDate, setStartDate] = useState('');
@@ -165,35 +168,39 @@ export default function DistributionsPage() {
 
   return (
     <div className="page">
+      {openDist && (
+        <DistributionDetail dist={openDist} onClose={() => setOpenDist(null)} onOpen={setOpenDist}
+          others={distributions.filter(o => o._id !== openDist._id && o.item?._id && o.item._id === openDist.item?._id)} />
+      )}
       <div className="page-header">
         <div>
-          <h1 className="page-title">🚚 Distributions</h1>
+          <h1 className="page-title"><Icon name="truck" size={24} style={{ verticalAlign: '-3px', marginRight: 10, color: 'var(--accent)' }} />Distributions</h1>
           <p className="page-subtitle">Complete history of all distributed items</p>
         </div>
         <div style={{ display: 'flex', gap: 10 }}>
-          <button className="btn btn-secondary" onClick={exportPDF}>📄 Export PDF</button>
-          <button className="btn btn-secondary" onClick={exportCSV}>📊 Export CSV</button>
+          <button className="btn btn-secondary" onClick={exportPDF}><Icon name="file" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Export PDF</button>
+          <button className="btn btn-secondary" onClick={exportCSV}><Icon name="chart" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Export CSV</button>
         </div>
       </div>
 
       {/* Quick stats */}
       <div className="stats-grid" style={{ marginBottom: 24 }}>
         <div className="stat-card">
-          <div className="stat-icon" style={{ background: 'rgba(249,115,22,0.12)' }}>📋</div>
+          <div className="stat-icon" style={{ background: 'rgba(249,115,22,0.12)' }}><Icon name="clipboard" size={22} /></div>
           <div>
             <div className="stat-value">{distributions.length}</div>
             <div className="stat-label">Total Records</div>
           </div>
         </div>
         <div className="stat-card">
-          <div className="stat-icon" style={{ background: 'rgba(59,130,246,0.12)' }}>📦</div>
+          <div className="stat-icon" style={{ background: 'rgba(59,130,246,0.12)' }}><Icon name="box" size={22} /></div>
           <div>
             <div className="stat-value">{totalDistributed.toLocaleString()}</div>
             <div className="stat-label">Units Distributed</div>
           </div>
         </div>
         <div className="stat-card">
-          <div className="stat-icon" style={{ background: 'rgba(34,197,94,0.12)' }}>🏢</div>
+          <div className="stat-icon" style={{ background: 'rgba(34,197,94,0.12)' }}><Icon name="building" size={22} /></div>
           <div>
             <div className="stat-value">{departments.length}</div>
             <div className="stat-label">Departments Served</div>
@@ -205,7 +212,7 @@ export default function DistributionsPage() {
       <div className="card" style={{ padding: '14px 18px', marginBottom: 16 }}>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <div style={{ flex: 1, minWidth: 200, display: 'flex', gap: 8, alignItems: 'center' }}>
-            <span style={{ fontSize: 13, color: 'var(--text2)', fontWeight: 600 }}>🔍</span>
+            <span style={{ fontSize: 13, color: 'var(--text2)', fontWeight: 600 }}><Icon name="search" size={16} /></span>
             <input 
               className="form-control" 
               placeholder="Search by item name, department, or receiver…" 
@@ -214,25 +221,10 @@ export default function DistributionsPage() {
               style={{ flex: 1 }}
             />
           </div>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <label style={{ fontSize: 12, color: 'var(--text2)', fontWeight: 600 }}>From:</label>
-            <input 
-              type="date" 
-              className="form-control" 
-              style={{ width: 140 }}
-              value={startDate} 
-              onChange={e => setStartDate(e.target.value)} 
-            />
-          </div>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <label style={{ fontSize: 12, color: 'var(--text2)', fontWeight: 600 }}>To:</label>
-            <input 
-              type="date" 
-              className="form-control" 
-              style={{ width: 140 }}
-              value={endDate} 
-              onChange={e => setEndDate(e.target.value)} 
-            />
+          {/* From / To side by side, same size */}
+          <div className="date-range">
+            <label><span>From</span><input type="date" className="form-control" value={startDate} onChange={e => setStartDate(e.target.value)} /></label>
+            <label><span>To</span><input type="date" className="form-control" value={endDate} onChange={e => setEndDate(e.target.value)} /></label>
           </div>
           {(startDate || endDate || search) && (
             <button 
@@ -248,7 +240,7 @@ export default function DistributionsPage() {
       {/* Analytics Chart */}
       {!loading && distributions.length > 0 && (
         <div className="card" style={{ marginBottom: 24, padding: '20px 24px' }}>
-          <h3 className="heading" style={{ fontSize: 16, marginBottom: 16 }}>📊 Department Distribution Quantities</h3>
+          <h3 className="heading" style={{ fontSize: 16, marginBottom: 16 }}><Icon name="chart" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Department Distribution Quantities</h3>
           <div style={{ width: '100%', height: 280 }}>
             <ResponsiveContainer>
               <BarChart data={deptData} margin={{ top: 10, right: 16, left: 16, bottom: 40 }}>
@@ -277,7 +269,7 @@ export default function DistributionsPage() {
             <div className="loading-center"><div className="spinner" /></div>
           ) : distributions.length === 0 ? (
             <div className="empty-state">
-              <div className="icon">🚚</div>
+              <div className="icon"><Icon name="truck" size={36} /></div>
               <h3>No distributions yet</h3>
               <p>Go to Inventory and distribute items to departments</p>
             </div>
@@ -300,8 +292,10 @@ export default function DistributionsPage() {
               <tbody>
                 {distributions.map(d => (
                   <tr key={d._id}>
-                    <td className="sticky-col-single" style={{ fontWeight: 600 }}>{d.item?.itemName || '—'}</td>
-                    <td><span className="badge badge-default">{d.item?.category}</span></td>
+                    <td className="sticky-col-single" style={{ fontWeight: 600 }}>
+                      <button type="button" className="item-link" onClick={() => setOpenDist(d)} title="Who took it, when, and who allowed it">{d.item?.itemName || '—'}</button>
+                    </td>
+                    <td>{(d.item?.segment || d.item?.category) ? <span className="badge badge-default">{d.item?.segment || d.item?.category}</span> : '—'}</td>
                     <td style={{ fontWeight: 700, color: 'var(--accent)' }}>{d.quantityDistributed}</td>
                     <td>{d.uom || d.item?.uom || '—'}</td>
                     <td>{d.distributedToDepartment}</td>
@@ -312,10 +306,10 @@ export default function DistributionsPage() {
                     <td>
                       <div style={{ display: 'flex', gap: 6 }}>
                         {(user?.role === 'admin' || user?.role === 'staff') && (
-                          <button className="btn btn-primary btn-sm" onClick={() => handleReturn(d._id, d.quantityDistributed, d.item?.itemName)}>↩️ Return</button>
+                          <button className="btn btn-primary btn-sm" onClick={() => handleReturn(d._id, d.quantityDistributed, d.item?.itemName)}><Icon name="undo" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Return</button>
                         )}
                         {user?.role === 'admin' && (
-                          <button className="btn btn-danger btn-sm" onClick={() => handleDelete(d._id)}>🗑️</button>
+                          <button className="btn btn-danger btn-sm" onClick={() => handleDelete(d._id)}><Icon name="trash" size={16} /></button>
                         )}
                       </div>
                     </td>
@@ -331,11 +325,11 @@ export default function DistributionsPage() {
         <div className="modal-overlay" onClick={e => e.target === e.currentTarget && setShowReturnModal(false)}>
           <div className="modal" style={{ maxWidth: 440, animation: 'fadeIn 0.3s ease' }}>
             <div className="modal-header">
-              <h3 className="modal-title">🔄 Return Items to Stock</h3>
-              <button className="modal-close" onClick={() => setShowReturnModal(false)}>✕</button>
+              <h3 className="modal-title"><Icon name="refresh" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Return Items to Stock</h3>
+              <button className="modal-close" onClick={() => setShowReturnModal(false)}><Icon name="x" size={16} /></button>
             </div>
             
-            {returnError && <div className="alert alert-error" style={{ marginBottom: 14 }}>⚠️ {returnError}</div>}
+            {returnError && <div className="alert alert-error" style={{ marginBottom: 14 }}><Icon name="alert" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />{returnError}</div>}
             
             <form onSubmit={submitReturn}>
               <div style={{ marginBottom: 16, padding: '12px 14px', borderRadius: '8px', background: 'var(--surface2)', border: '1px solid var(--border)' }}>

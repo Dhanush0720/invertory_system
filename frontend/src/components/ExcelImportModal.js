@@ -2,6 +2,7 @@ import { useState, useRef, useCallback } from 'react';
 import * as XLSX from 'xlsx';
 import { itemsAPI } from '../api';
 import { CATEGORIES } from '../api/constants';
+import { Icon } from './ui';
 
 // ── Column mapping: maps common Excel header names → our field names
 const FIELD_MAP = {
@@ -183,7 +184,7 @@ function StepBadge({ n, active, done }) {
       background: done ? '#22c55e' : active ? 'var(--accent)' : 'var(--surface2)',
       color: done || active ? 'white' : 'var(--text2)',
       border: done || active ? 'none' : '1px solid var(--border)',
-    }}>{done ? '✓' : n}</div>
+    }}>{done ? <Icon name="check" size={14} /> : n}</div>
   );
 }
 
@@ -324,7 +325,7 @@ export default function ExcelImportModal({ onClose, onImported }) {
     const missing = REQUIRED_FIELDS.filter(rf => !mappedFields.includes(rf));
     if (missing.length > 0) {
       const missingLabels = missing.map(m => ALL_FIELDS.find(af => af.key === m)?.label).join(', ');
-      alert(`⚠️ Please map the following required fields before proceeding:\n\n${missingLabels}`);
+      alert(`Please map the following required fields before proceeding:\n\n${missingLabels}`);
       return;
     }
 
@@ -364,8 +365,8 @@ export default function ExcelImportModal({ onClose, onImported }) {
 
         {/* Header */}
         <div className="modal-header">
-          <h3 className="modal-title">📥 Import from Excel</h3>
-          <button className="modal-close" onClick={onClose}>✕</button>
+          <h3 className="modal-title"><Icon name="upload" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Import from Excel</h3>
+          <button className="modal-close" onClick={onClose}><Icon name="x" size={16} /></button>
         </div>
 
         {/* Step indicator */}
@@ -398,7 +399,7 @@ export default function ExcelImportModal({ onClose, onImported }) {
                 background: dragOver ? 'rgba(249,115,22,0.05)' : 'var(--surface2)',
               }}
             >
-              <div style={{ fontSize: 48, marginBottom: 16 }}>📊</div>
+              <div style={{ fontSize: 48, marginBottom: 16 }}><Icon name="chart" size={40} /></div>
               <h3 style={{ fontFamily: 'Syne,sans-serif', marginBottom: 8 }}>Drop your Excel file here</h3>
               <p style={{ color: 'var(--text2)', fontSize: 14, marginBottom: 16 }}>or click to browse — supports .xlsx, .xls, .csv</p>
               <span className="btn btn-secondary">Choose File</span>
@@ -408,13 +409,13 @@ export default function ExcelImportModal({ onClose, onImported }) {
 
             {/* Format guide */}
             <div style={{ marginTop: 20, padding: 16, background: 'var(--surface2)', borderRadius: 8 }}>
-              <p style={{ fontSize: 13, fontWeight: 600, marginBottom: 10, color: 'var(--text)' }}>📋 Expected Column Names (flexible — we'll auto-detect):</p>
+              <p style={{ fontSize: 13, fontWeight: 600, marginBottom: 10, color: 'var(--text)' }}><Icon name="clipboard" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Expected Column Names (flexible — we'll auto-detect):</p>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px' }}>
                 {['Categories', 'Item Name', 'Date of Purchase', 'Company', 'Bill No/Invoice No', 'UOM', 'QTY', 'Unit Price', 'Purchased From(Shop Name)', 'PARTICULERS', 'QTY (distributed)', 'Date of Distribution', 'Distributed to Department', 'Distribution Authorised by'].map(c => (
                   <span key={c} style={{ fontSize: 12, color: 'var(--text2)', background: 'var(--border)', padding: '2px 8px', borderRadius: 4 }}>{c}</span>
                 ))}
               </div>
-              <p style={{ fontSize: 12, color: 'var(--text2)', marginTop: 10 }}>💡 Your Excel file will be auto-detected correctly.</p>
+              <p style={{ fontSize: 12, color: 'var(--text2)', marginTop: 10 }}><Icon name="lightbulb" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Your Excel file will be auto-detected correctly.</p>
             </div>
           </div>
         )}
@@ -493,7 +494,7 @@ export default function ExcelImportModal({ onClose, onImported }) {
                     color: previewTab === 'all' ? 'white' : 'var(--text2)',
                     border: 'none', cursor: 'pointer', transition: 'all 0.15s'
                   }}
-                >📋 All Rows ({validRows.length + invalidRows.length})</button>
+                ><Icon name="clipboard" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />All Rows ({validRows.length + invalidRows.length})</button>
                 <button
                   onClick={() => setPreviewTab('invalid')}
                   style={{
@@ -502,7 +503,7 @@ export default function ExcelImportModal({ onClose, onImported }) {
                     color: previewTab === 'invalid' ? 'white' : 'var(--text2)',
                     border: 'none', cursor: 'pointer', transition: 'all 0.15s'
                   }}
-                >⚠️ Needs Review ({invalidRows.length})</button>
+                ><Icon name="alert" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Needs Review ({invalidRows.length})</button>
                 <button
                   onClick={() => setPreviewTab('valid')}
                   style={{
@@ -511,7 +512,7 @@ export default function ExcelImportModal({ onClose, onImported }) {
                     color: previewTab === 'valid' ? 'white' : 'var(--text2)',
                     border: 'none', cursor: 'pointer', transition: 'all 0.15s'
                   }}
-                >✅ Ready ({validRows.length})</button>
+                ><Icon name="check" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Ready ({validRows.length})</button>
               </div>
               <div style={{ fontSize: 12, color: 'var(--text3)' }}>
                 Click on any row to open the editor drawer and correct values.
@@ -596,14 +597,14 @@ export default function ExcelImportModal({ onClose, onImported }) {
               {selectedPreviewRow && (
                 <div style={{ flex: '1 1 50%', background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 10, padding: 18, display: 'flex', flexDirection: 'column', gap: 14, animation: 'slideIn 0.25s ease', minWidth: 320 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 10 }}>
-                    <h4 style={{ margin: 0, fontSize: 14 }}>✏️ Edit Row {selectedPreviewRow._row}</h4>
-                    <button onClick={() => setSelectedPreviewRow(null)} style={{ background: 'transparent', border: 'none', color: 'var(--text3)', cursor: 'pointer', fontSize: 14 }}>✕</button>
+                    <h4 style={{ margin: 0, fontSize: 14 }}><Icon name="edit" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Edit Row {selectedPreviewRow._row}</h4>
+                    <button onClick={() => setSelectedPreviewRow(null)} style={{ background: 'transparent', border: 'none', color: 'var(--text3)', cursor: 'pointer', fontSize: 14 }}><Icon name="x" size={16} /></button>
                   </div>
 
                   {/* Errors Summary if invalid */}
                   {selectedPreviewRow._errors && (
                     <div style={{ padding: '10px 14px', background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.2)', borderRadius: 8, color: '#ef4444', fontSize: 12 }}>
-                      <strong>⚠️ Errors to fix:</strong>
+                      <strong><Icon name="alert" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Errors to fix:</strong>
                       <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
                         {selectedPreviewRow._errors.map((e, idx) => <li key={idx}>{e}</li>)}
                       </ul>
@@ -613,7 +614,7 @@ export default function ExcelImportModal({ onClose, onImported }) {
                   {/* Success notification if row is valid */}
                   {!selectedPreviewRow._errors && (
                     <div style={{ padding: '10px 14px', background: 'rgba(34,197,94,0.08)', border: '1px solid rgba(34,197,94,0.2)', borderRadius: 8, color: '#22c55e', fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span>✓ Row is valid and ready to import!</span>
+                      <span><Icon name="check" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Row is valid and ready to import!</span>
                     </div>
                   )}
 
@@ -688,7 +689,7 @@ export default function ExcelImportModal({ onClose, onImported }) {
                   {/* Action Buttons */}
                   <div style={{ display: 'flex', gap: 10, marginTop: 'auto', paddingTop: 10, borderTop: '1px solid var(--border)' }}>
                     <button className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setSelectedPreviewRow(null)}>Cancel</button>
-                    <button className="btn btn-primary" style={{ flex: 2 }} onClick={handleSaveRow}>💾 Save & Revalidate</button>
+                    <button className="btn btn-primary" style={{ flex: 2 }} onClick={handleSaveRow}><Icon name="save" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Save & Revalidate</button>
                   </div>
                 </div>
               )}
@@ -699,7 +700,7 @@ export default function ExcelImportModal({ onClose, onImported }) {
               <button className="btn btn-secondary" onClick={() => setStep(2)}>← Back</button>
               {validRows.length > 0 && (
                 <button className="btn btn-primary" onClick={handleImport} disabled={importing}>
-                  {importing ? '⏳ Importing...' : `✅ Import ${validRows.length} Items`}
+                  {importing ? 'Importing...' : `Import ${validRows.length} Items`}
                 </button>
               )}
             </div>
@@ -711,13 +712,13 @@ export default function ExcelImportModal({ onClose, onImported }) {
           <div style={{ textAlign: 'center' }}>
             {result.error ? (
               <>
-                <div style={{ fontSize: 56, marginBottom: 16 }}>❌</div>
+                <div style={{ fontSize: 56, marginBottom: 16 }}><Icon name="x" size={47} /></div>
                 <h3 style={{ fontFamily: 'Syne,sans-serif', marginBottom: 8, color: 'var(--danger)' }}>Import Failed</h3>
                 <p style={{ color: 'var(--text2)', marginBottom: 24 }}>{result.error}</p>
               </>
             ) : (
               <>
-                <div style={{ fontSize: 56, marginBottom: 16 }}>🎉</div>
+                <div style={{ fontSize: 56, marginBottom: 16 }}><Icon name="check" size={47} /></div>
                 <h3 style={{ fontFamily: 'Syne,sans-serif', marginBottom: 20 }}>Import Complete!</h3>
                 <div style={{ display: 'flex', gap: 16, justifyContent: 'center', marginBottom: 24, flexWrap: 'wrap' }}>
                   <div style={{ padding: '16px 28px', background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.3)', borderRadius: 10 }}>

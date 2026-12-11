@@ -95,7 +95,7 @@ app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 
 // Every unauthenticated account endpoint is brute-force/abuse prone, not only login.
 ['/api/auth/login', '/api/auth/register', '/api/auth/forgot-password', '/api/auth/reset-password'].forEach((p) => app.use(p, authLimiter));
-['/api/alerts/ask', '/api/agents/vision', '/api/agents/forecast'].forEach((p) => app.use(p, aiLimiter));
+['/api/alerts/ask', '/api/agents/vision', '/api/agents/forecast', '/api/ops/voice-usage', '/api/ops/parse-usage'].forEach((p) => app.use(p, aiLimiter));
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/items', require('./routes/items'));
 app.use('/api/mess', require('./routes/messRoutes'));

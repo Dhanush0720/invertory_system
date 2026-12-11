@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
 import { usersAPI } from '../api';
 import { ROLE_COLORS, ROLE_LABELS } from '../api/constants';
+import { Icon } from '../components/ui';
 
-const emptyForm = { name: '', email: '', password: '', role: 'viewer' };
+const emptyForm = { name: '', email: '', phone: '', password: '', role: 'viewer' };
 
 export default function UsersPage() {
   const [users, setUsers] = useState([]);
@@ -26,7 +27,7 @@ export default function UsersPage() {
   const openAdd = () => { setForm(emptyForm); setEditUser(null); setError(''); setShowModal(true); };
   const openEdit = (u) => {
     setEditUser(u);
-    setForm({ name: u.name, email: u.email, password: '', role: u.role });
+    setForm({ name: u.name, email: u.email, phone: u.phone || '', password: '', role: u.role });
     setError('');
     setShowModal(true);
   };
@@ -35,7 +36,10 @@ export default function UsersPage() {
     e.preventDefault();
     setSaving(true); setError('');
     try {
-      if (editUser) await usersAPI.update(editUser._id, form);
+      if (editUser) {
+        const { email, password, ...rest } = form; // email can't change; blank password = keep current
+        await usersAPI.update(editUser._id, password ? { ...rest, password } : rest);
+      }
       else await usersAPI.create(form);
       setShowModal(false);
       setSuccess(editUser ? 'User updated!' : 'User created!');
@@ -63,13 +67,13 @@ export default function UsersPage() {
     <div className="page">
       <div className="page-header">
         <div>
-          <h1 className="page-title">👥 User Management</h1>
+          <h1 className="page-title"><Icon name="users" size={24} style={{ verticalAlign: '-3px', marginRight: 10, color: 'var(--accent)' }} />User Management</h1>
           <p className="page-subtitle">Control who can access the inventory system</p>
         </div>
         <button className="btn btn-primary" onClick={openAdd}>+ Add User</button>
       </div>
 
-      {success && <div className="alert alert-success">✅ {success}</div>}
+      {success && <div className="alert alert-success"><Icon name="check" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />{success}</div>}
 
       {/* Role legend */}
       <div style={{ display: 'flex', gap: 16, marginBottom: 24, flexWrap: 'wrap' }}>
@@ -89,7 +93,7 @@ export default function UsersPage() {
           {loading ? (
             <div className="loading-center"><div className="spinner" /></div>
           ) : (
-            <table>
+            <table className="users-table">
               <thead>
                 <tr>
                   <th>Name</th>
@@ -104,8 +108,8 @@ export default function UsersPage() {
                 {users.map(u => (
                   <tr key={u._id}>
                     <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <div style={{
+                      <div className="user-cell" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <div className="user-avatar" style={{
                           width: 34, height: 34, borderRadius: '50%',
                           background: ROLE_COLORS[u.role] + '22',
                           border: `2px solid ${ROLE_COLORS[u.role]}`,
@@ -118,25 +122,25 @@ export default function UsersPage() {
                         <span style={{ fontWeight: 600 }}>{u.name}</span>
                       </div>
                     </td>
-                    <td style={{ color: 'var(--text2)' }}>{u.email}</td>
-                    <td>
+                    <td data-label="Email" style={{ color: 'var(--text2)' }}>{u.email}{u.phone && <div style={{ fontSize: 11, color: 'var(--text3)' }}><Icon name="chat" size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />+{u.phone}</div>}</td>
+                    <td data-label="Role">
                       <span className="badge" style={{ background: ROLE_COLORS[u.role] + '22', color: ROLE_COLORS[u.role] }}>
                         {ROLE_LABELS[u.role]}
                       </span>
                     </td>
-                    <td>
+                    <td data-label="Status">
                       <span className={`badge ${u.isActive ? 'badge-success' : 'badge-warning'}`} style={!u.isActive ? { background: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b' } : {}}>
                         {u.isActive ? 'Active' : 'Pending Approval'}
                       </span>
                     </td>
-                    <td style={{ color: 'var(--text2)' }}>{u.createdAt ? new Date(u.createdAt).toLocaleDateString('en-IN') : 'Just now'}</td>
-                    <td>
+                    <td data-label="Added" style={{ color: 'var(--text2)' }}>{u.createdAt ? new Date(u.createdAt).toLocaleDateString('en-IN') : 'Just now'}</td>
+                    <td className="users-actions">
                       <div style={{ display: 'flex', gap: 6 }}>
-                        <button className="btn btn-secondary btn-sm" onClick={() => openEdit(u)}>✏️ Edit</button>
+                        <button className="btn btn-secondary btn-sm" onClick={() => openEdit(u)}><Icon name="edit" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Edit</button>
                         <button className="btn btn-secondary btn-sm" onClick={() => handleToggle(u)} style={{ color: u.isActive ? 'var(--warning)' : 'var(--success)' }}>
-                          {u.isActive ? '🚫 Deactivate' : '✅ Approve'}
+                          {u.isActive ? 'Deactivate' : 'Approve'}
                         </button>
-                        <button className="btn btn-danger btn-sm" onClick={() => handleDelete(u._id)}>🗑️</button>
+                        <button className="btn btn-danger btn-sm" onClick={() => handleDelete(u._id)} aria-label={`Delete ${u.name}`} title="Delete user"><Icon name="trash" size={16} /></button>
                       </div>
                     </td>
                   </tr>
@@ -151,10 +155,10 @@ export default function UsersPage() {
         <div className="modal-overlay" onClick={e => e.target === e.currentTarget && setShowModal(false)}>
           <div className="modal">
             <div className="modal-header">
-              <h3 className="modal-title">{editUser ? '✏️ Edit User' : '👤 Add New User'}</h3>
-              <button className="modal-close" onClick={() => setShowModal(false)}>✕</button>
+              <h3 className="modal-title">{editUser ? 'Edit User' : 'Add New User'}</h3>
+              <button className="modal-close" onClick={() => setShowModal(false)}><Icon name="x" size={16} /></button>
             </div>
-            {error && <div className="alert alert-error">⚠️ {error}</div>}
+            {error && <div className="alert alert-error"><Icon name="alert" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />{error}</div>}
             <form onSubmit={handleSave}>
               <div className="form-group">
                 <label className="form-label">Full Name *</label>
@@ -165,17 +169,23 @@ export default function UsersPage() {
                 <input type="email" className="form-control" placeholder="e.g. sathish@college.edu" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} required disabled={!!editUser} />
               </div>
               <div className="form-group">
+                <label className="form-label">WhatsApp Number</label>
+                <input type="tel" inputMode="tel" className="form-control" placeholder="e.g. 9876543210" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} />
+                <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 4 }}>Forgot-password codes are sent here. Without it, password resets come to you.</div>
+              </div>
+              <div className="form-group">
                 <label className="form-label">{editUser ? 'New Password (leave blank to keep)' : 'Password *'}</label>
-                <input type="password" className="form-control" placeholder="Min 6 characters" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} required={!editUser} minLength={editUser ? 0 : 6} />
+                <input type="password" className="form-control" placeholder="10+ characters: Aa, 1, @" autoComplete="new-password" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} required={!editUser} minLength={editUser ? 0 : 10} />
+                {editUser && <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 4 }}>Type a new password here to reset it for someone who forgot theirs.</div>}
               </div>
               <div className="form-group">
                 <label className="form-label">Role *</label>
                 <select className="form-control" value={form.role} onChange={e => setForm({ ...form, role: e.target.value })}>
-                  <option value="admin">👑 Admin — Full access</option>
-                  <option value="staff">📦 Staff — Add & distribute</option>
-                  <option value="viewer">👁️ Viewer — Read only</option>
-                  <option value="mess">🍽️ Mess Manager — Mess module only</option>
-                  <option value="mess_staff">🍳 Mess Staff — Limited mess modules</option>
+                  <option value="admin">Admin — Full access</option>
+                  <option value="staff">Staff — Add & distribute</option>
+                  <option value="viewer">Viewer — Read only</option>
+                  <option value="mess">Mess Manager — Mess module only</option>
+                  <option value="mess_staff">Mess Staff — Limited mess modules</option>
                 </select>
               </div>
               <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>

@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { messAPI, masterAPI, opsAPI } from '../api';
 import MessExcelImportModal from '../components/MessExcelImportModal';
+import MessItemHistory from '../components/MessItemHistory';
 import { useAuth } from '../context/AuthContext';
 
 import { useRef } from 'react';
+import { Icon } from '../components/ui';
 
 // ─── Searchable Dropdown Component ─────────────────────────────────────────────
 function SearchableSelect({ options, placeholder, value, onChange, labelExtractor, valueExtractor }) {
@@ -74,7 +76,7 @@ function SearchableSelect({ options, placeholder, value, onChange, labelExtracto
           <div style={{ padding: '8px', borderBottom: '1px solid var(--border)', background: 'var(--bg2)' }}>
             <input
               type="text"
-              placeholder="🔍 Search item name..."
+              placeholder="Search item name..."
               value={search}
               onChange={e => setSearch(e.target.value)}
               style={{
@@ -237,7 +239,7 @@ function TabButton({ active, label, emoji, onClick }) {
         whiteSpace: 'nowrap',
       }}
     >
-      <span style={{ fontSize: 16 }}>{emoji}</span>
+      <Icon name={emoji} size={16} />
       {label}
     </button>
   );
@@ -279,6 +281,9 @@ function StockCatalogTab() {
   const [editingItem, setEditingItem] = useState(null);
   const [filter, setFilter] = useState('ALL');
   const [search, setSearch] = useState('');
+  const [stockView, setStockView] = useState('all'); // set by the summary cards: all | low | out | value
+  const [historyId, setHistoryId] = useState(null); // item whose month-by-month detail is open
+  const tableRef = useRef(null);
   const [form, setForm] = useState({
     name: '',
     nameTelugu: '',
@@ -372,6 +377,8 @@ function StockCatalogTab() {
   };
 
   const filtered = items.filter(i => {
+    if (stockView === 'low' && !(i.quantity <= i.threshold && i.quantity > 0)) return false;
+    if (stockView === 'out' && i.quantity > 0) return false;
     if (filter !== 'ALL' && i.category !== filter) return false;
     if (search && !(
       i.name.toLowerCase().includes(search.toLowerCase()) || 
@@ -379,6 +386,13 @@ function StockCatalogTab() {
     )) return false;
     return true;
   });
+  if (stockView === 'value') filtered.sort((a, b) => (b.quantity * b.costPerUnit) - (a.quantity * a.costPerUnit));
+  // Tapping a summary card filters the table below and scrolls to it; tapping it again shows everything.
+  const pickView = (v) => {
+    setStockView(stockView === v ? 'all' : v);
+    setTimeout(() => tableRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  };
+  const VIEW_LABEL = { low: 'Low stock items', out: 'Out of stock items', value: 'Sorted by stock value, highest first' };
 
   const lowStockCount = items.filter(i => i.quantity <= i.threshold && i.quantity > 0).length;
   const outOfStockCount = items.filter(i => i.quantity <= 0).length;
@@ -388,26 +402,29 @@ function StockCatalogTab() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       {/* KPI Row */}
       {user?.role !== 'mess_staff' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 14 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
           {[
-            { label: 'Total Items', value: items.length, emoji: '📦', color: 'var(--accent)' },
-            { label: 'Low Stock', value: lowStockCount, emoji: '⚠️', color: 'var(--warning, #f5a623)' },
-            { label: 'Out of Stock', value: outOfStockCount, emoji: '🔴', color: '#f04040' },
-            { label: 'Stock Value', value: `₹${totalValue.toLocaleString('en-IN')}`, emoji: '💰', color: 'var(--success)' },
-          ].map((kpi, idx) => (
-            <div key={idx} style={{
-              ...cardStyle, padding: 18,
-              background: `linear-gradient(135deg, ${kpi.color}08, ${kpi.color}04)`,
-              borderColor: `${kpi.color}30`,
+            { view: 'all', label: 'Total Items', value: items.length, emoji: 'box', color: '#C2410C' },
+            { view: 'low', label: 'Low Stock', value: lowStockCount, emoji: 'alert', color: '#D97706' },
+            { view: 'out', label: 'Out of Stock', value: outOfStockCount, emoji: 'x', color: '#DC2626' },
+            { view: 'value', label: 'Stock Value', value: `₹${totalValue.toLocaleString('en-IN')}`, emoji: 'wallet', color: '#16A34A' },
+          ].map((kpi) => (
+            <button type="button" key={kpi.view} className="kpi-link" aria-pressed={stockView === kpi.view}
+              onClick={() => pickView(kpi.view)} title={kpi.view === 'all' ? 'Show all items' : `Show ${kpi.label.toLowerCase()}`}
+              style={{
+              ...cardStyle, padding: 18, textAlign: 'left', cursor: 'pointer', font: 'inherit', color: 'inherit', width: '100%',
+              background: `linear-gradient(135deg, ${kpi.color}14, ${kpi.color}06)`,
+              border: `1px solid ${kpi.color}${stockView === kpi.view ? 'cc' : '33'}`,
+              boxShadow: stockView === kpi.view ? `0 0 0 2px ${kpi.color}33` : undefined,
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span style={{ fontSize: 22 }}>{kpi.emoji}</span>
+                <span style={{ color: kpi.color, display: 'inline-flex' }}><Icon name={kpi.emoji} size={22} /></span>
                 <div>
                   <div style={{ fontSize: 10, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '0.8px', fontWeight: 600 }}>{kpi.label}</div>
                   <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--text)', fontFamily: 'var(--font-heading)', marginTop: 2 }}>{kpi.value}</div>
                 </div>
               </div>
-            </div>
+            </button>
           ))}
         </div>
       )}
@@ -420,7 +437,7 @@ function StockCatalogTab() {
             setEditingItem(null);
             setForm({ name: '', nameTelugu: '', category: 'GROCERY', quantity: '', uom: 'Kg', threshold: '10', costPerUnit: '', aliases: '', unitWeightKg: '', vendor: '', leadTimeDays: '2', thresholdMode: 'auto' });
           }}>
-            {showForm ? '✕ Cancel' : '＋ Add Item'}
+            {showForm ? 'Cancel' : 'Add Item'}
           </button>
         )}
         <input
@@ -469,7 +486,7 @@ function StockCatalogTab() {
               styles: { fontSize: 8 }
             });
             doc.save('Mess_Stock_Report.pdf');
-          }}>📄 PDF</button>
+          }}><Icon name="file" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />PDF</button>
           <button style={btnSecondary} onClick={async () => {
             const XLSX = await import('xlsx');
             const ws = XLSX.utils.json_to_sheet(filtered.map(i => {
@@ -489,7 +506,7 @@ function StockCatalogTab() {
             }));
             const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Mess Stock');
             XLSX.writeFile(wb, 'Mess_Stock_Report.xlsx');
-          }}>📗 Excel</button>
+          }}><Icon name="file" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Excel</button>
         </div>
       </div>
 
@@ -497,7 +514,7 @@ function StockCatalogTab() {
       {showForm && (
         <form onSubmit={handleSubmit} style={{ ...cardStyle, padding: 20 }}>
           <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)', marginBottom: 16, fontFamily: 'var(--font-heading)' }}>
-            {editingItem ? '✏️ Edit Item' : '📝 Add New Mess Item'}
+            {editingItem ? 'Edit Item' : 'Add New Mess Item'}
           </div>
           <div className="form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
             <div><label style={labelStyle}>Item Name</label><input style={inputStyle} required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="e.g. Basmati Rice" /></div>
@@ -529,7 +546,7 @@ function StockCatalogTab() {
             <div><label style={labelStyle}>Cost/Unit (₹)</label><input style={inputStyle} type="number" min="0" value={form.costPerUnit} onChange={e => setForm({ ...form, costPerUnit: e.target.value })} /></div>
             {editingItem && Number(form.quantity) !== Number(editingItem.quantity) && (
               <div style={{ gridColumn: 'span 2' }}>
-                <label style={{ ...labelStyle, color: 'var(--warning, #f5a623)', fontWeight: 'bold' }}>⚠️ Stock Adjustment Reason *</label>
+                <label style={{ ...labelStyle, color: 'var(--warning, #f5a623)', fontWeight: 'bold' }}><Icon name="alert" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Stock Adjustment Reason *</label>
                 <select style={{ ...selectStyle, borderColor: 'var(--warning, #f5a623)' }} value={form.varianceReason || ''} onChange={e => setForm({ ...form, varianceReason: e.target.value })} required>
                   <option value="">-- Select reason for quantity change --</option>
                   <option value="Cycle Count Correction">Cycle Count Correction</option>
@@ -548,11 +565,20 @@ function StockCatalogTab() {
         </form>
       )}
 
+      {historyId && <MessItemHistory itemId={historyId} onClose={() => setHistoryId(null)} />}
+
+      {stockView !== 'all' && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--text2)' }}>
+          <span>Showing: <b style={{ color: 'var(--text)' }}>{VIEW_LABEL[stockView]}</b></span>
+          <button type="button" className="ui-btn ui-btn-sm" onClick={() => setStockView('all')}><Icon name="x" size={14} />Show all</button>
+        </div>
+      )}
+
       {/* Table */}
       {loading ? (
         <div style={{ textAlign: 'center', padding: 40, color: 'var(--text3)' }}>Loading stock data...</div>
       ) : (
-        <div style={{ ...cardStyle, padding: 0, overflow: 'auto' }}>
+        <div ref={tableRef} style={{ ...cardStyle, padding: 0, overflow: 'auto', scrollMarginTop: 80 }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--border)' }}>
@@ -577,7 +603,7 @@ function StockCatalogTab() {
                   onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
                 >
                   <td style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--text)' }}>
-                    <div>{item.name}</div>
+                    <button type="button" className="item-link" onClick={() => setHistoryId(item._id)} title="See bought and used, month by month">{item.name}</button>
                     {item.nameTelugu && <div style={{ fontSize: 11, color: 'var(--text3)', fontWeight: 400, marginTop: 2 }}>{item.nameTelugu}</div>}
                   </td>
                   <td style={{ padding: '12px 16px' }}>
@@ -591,15 +617,15 @@ function StockCatalogTab() {
                   {((can('edit') && user?.role !== 'mess_staff') || (can('delete') && user?.role !== 'mess_staff')) && (
                     <td style={{ padding: '12px 16px' }}>
                       <div style={{ display: 'flex', gap: 6 }}>
-                        {can('edit') && user?.role !== 'mess_staff' && <button style={btnSecondary} onClick={() => handleEdit(item)}>✏️</button>}
-                        {can('delete') && user?.role !== 'mess_staff' && <button style={btnDanger} onClick={() => handleDelete(item._id)}>🗑️</button>}
+                        {can('edit') && user?.role !== 'mess_staff' && <button style={btnSecondary} onClick={() => handleEdit(item)}><Icon name="edit" size={16} /></button>}
+                        {can('delete') && user?.role !== 'mess_staff' && <button style={btnDanger} onClick={() => handleDelete(item._id)}><Icon name="trash" size={16} /></button>}
                       </div>
                     </td>
                   )}
                 </tr>
               ))}
               {filtered.length === 0 && (
-                <tr><td colSpan={11} style={{ textAlign: 'center', padding: 40, color: 'var(--text3)' }}>No items found</td></tr>
+                <tr><td colSpan={11} style={{ textAlign: 'center', padding: 40, color: 'var(--text3)' }}>{stockView === 'low' ? 'Nothing is running low' : stockView === 'out' ? 'Nothing is out of stock' : 'No items found'}</td></tr>
               )}
             </tbody>
           </table>
@@ -653,7 +679,7 @@ function WeeklyMenuTab() {
     }
   };
 
-  const mealEmojis = { breakfast: '🌅', lunch: '☀️', snacks: '🍪', dinner: '🌙' };
+  const mealEmojis = { breakfast: 'sunrise', lunch: 'sun', snacks: 'coffee', dinner: 'moon' }; // icon names
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
@@ -661,13 +687,13 @@ function WeeklyMenuTab() {
       {editDay && editMeals && (
         <div style={{ ...cardStyle, borderColor: 'var(--accent)' }}>
           <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text)', marginBottom: 18, fontFamily: 'var(--font-heading)' }}>
-            ✏️ Editing Menu: <span style={{ color: 'var(--accent)' }}>{editDay}</span>
+            <Icon name="edit" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Editing Menu: <span style={{ color: 'var(--accent)' }}>{editDay}</span>
           </div>
           <div className="form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 16 }}>
             {['breakfast', 'lunch', 'snacks', 'dinner'].map(mealKey => (
               <div key={mealKey} style={{ background: 'var(--accent-subtle)', borderRadius: 'var(--radius-sm)', padding: 14, border: '1px solid var(--border)' }}>
                 <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text)', marginBottom: 10, textTransform: 'capitalize' }}>
-                  {mealEmojis[mealKey]} {mealKey}
+                  <Icon name={mealEmojis[mealKey]} size={14} style={{ verticalAlign: '-2px', marginRight: 6 }} />{mealKey}
                 </div>
                 <input
                   style={{ ...inputStyle, marginBottom: 8 }}
@@ -684,7 +710,7 @@ function WeeklyMenuTab() {
             ))}
           </div>
           <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
-            <button style={btnPrimary} onClick={handleSaveDay}>💾 Save Changes</button>
+            <button style={btnPrimary} onClick={handleSaveDay}><Icon name="save" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Save Changes</button>
             <button style={btnSecondary} onClick={() => { setEditDay(null); setEditMeals(null); }}>Cancel</button>
           </div>
         </div>
@@ -708,10 +734,10 @@ function WeeklyMenuTab() {
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
                   <div>
                     <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)', fontFamily: 'var(--font-heading)' }}>{day}</div>
-                    {isToday && <span style={{ fontSize: 9, color: 'var(--accent)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '1px' }}>📍 TODAY</span>}
+                    {isToday && <span style={{ fontSize: 9, color: 'var(--accent)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '1px' }}><Icon name="pin" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />TODAY</span>}
                   </div>
                   {can('manage_menu') && (
-                    <button style={{ ...btnSecondary, padding: '5px 10px', fontSize: 11 }} onClick={() => handleEditDay(day)}>✏️ Edit</button>
+                    <button style={{ ...btnSecondary, padding: '5px 10px', fontSize: 11 }} onClick={() => handleEditDay(day)}><Icon name="edit" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Edit</button>
                   )}
                 </div>
                 {['breakfast', 'lunch', 'snacks', 'dinner'].map(mealKey => (
@@ -720,7 +746,7 @@ function WeeklyMenuTab() {
                     padding: '8px 10px', background: 'var(--accent-subtle)', borderRadius: 'var(--radius-sm)',
                     border: '1px solid var(--border)',
                   }}>
-                    <span style={{ fontSize: 14, marginTop: 1 }}>{mealEmojis[mealKey]}</span>
+                    <span style={{ marginTop: 1, display: 'inline-flex' }}><Icon name={mealEmojis[mealKey]} size={14} /></span>
                     <div style={{ flex: 1 }}>
                       <div style={{ fontSize: 10, color: 'var(--text3)', textTransform: 'uppercase', fontWeight: 600, letterSpacing: '0.5px' }}>{mealKey}</div>
                       <div style={{ fontSize: 12, color: 'var(--text)', fontWeight: 600, marginTop: 2 }}>
@@ -737,203 +763,6 @@ function WeeklyMenuTab() {
               </div>
             );
           })}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ═════════════════════════════════════════════════════════════════════════════
-// 4. AI FORECAST TAB
-// ═════════════════════════════════════════════════════════════════════════════
-function AIForecastTab() {
-  const [forecast, setForecast] = useState([]);
-  const [students, setStudents] = useState(100);
-  const [loading, setLoading] = useState(false);
-  const [calculated, setCalculated] = useState(false);
-
-  const runForecast = async () => {
-    setLoading(true);
-    try {
-      const res = await messAPI.getForecast(students);
-      setForecast(res.data);
-      setCalculated(true);
-    } catch (e) { console.error(e); }
-    setLoading(false);
-  };
-
-  const totalShortage = forecast.reduce((acc, f) => acc + f.shortage, 0);
-  const totalCost = forecast.reduce((acc, f) => acc + f.estimatedCost, 0);
-  const shortageItems = forecast.filter(f => f.shortage > 0);
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      {/* Controls */}
-      <div style={{ ...cardStyle, display: 'flex', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
-        <div style={{ flex: 1, minWidth: 200 }}>
-          <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text)', fontFamily: 'var(--font-heading)', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{ fontSize: 24 }}>🤖</span> Nirvahana Mess Demand Forecast
-          </div>
-          <div style={{ fontSize: 12, color: 'var(--text3)', lineHeight: 1.5 }}>
-            Calculates weekly ingredient demand based on your menu plan and student count. Identifies shortages and generates purchase order estimates.
-          </div>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
-          <div>
-            <label style={labelStyle}>Students Count</label>
-            <input style={{ ...inputStyle, width: 120 }} type="number" min="1" max="5000" value={students} onChange={e => setStudents(Number(e.target.value))} />
-          </div>
-          <button style={{ ...btnPrimary, padding: '10px 24px' }} onClick={runForecast} disabled={loading}>
-            {loading ? '🔄 Calculating...' : '⚡ Run Forecast'}
-          </button>
-          {calculated && shortageItems.length > 0 && (
-            <button style={{ ...btnSecondary, padding: '10px 18px' }} onClick={async () => {
-              const { default: jsPDF } = await import('jspdf');
-              const { default: autoTable } = await import('jspdf-autotable');
-              const doc = new jsPDF();
-              // Header
-              doc.setFontSize(20); doc.setFont('helvetica', 'bold');
-              doc.text('PURCHASE ORDER', 14, 22);
-              doc.setFontSize(10); doc.setFont('helvetica', 'normal');
-              doc.text(`College Hostel Mess Management`, 14, 30);
-              doc.text(`Date: ${new Date().toLocaleDateString('en-IN')}`, 14, 36);
-              doc.text(`Students: ${students} | Forecast Period: 1 Week`, 14, 42);
-              doc.setDrawColor(94, 106, 210); doc.setLineWidth(0.5);
-              doc.line(14, 46, 196, 46);
-              // Summary
-              doc.setFontSize(12); doc.setFont('helvetica', 'bold');
-              doc.text('Order Summary', 14, 54);
-              doc.setFontSize(10); doc.setFont('helvetica', 'normal');
-              doc.text(`Total Items to Purchase: ${shortageItems.length}`, 14, 62);
-              doc.text(`Estimated Total Cost: \u20b9${totalCost.toLocaleString('en-IN')}`, 14, 68);
-              // Table
-              autoTable(doc, {
-                startY: 76,
-                head: [['#', 'Item', 'Category', 'Required', 'In Stock', 'To Purchase', 'Est. Cost']],
-                body: shortageItems.map((f, i) => [
-                  i + 1, f.name, f.category, `${f.required.toFixed(1)} ${f.uom}`,
-                  `${f.currentStock} ${f.uom}`, `${f.shortage.toFixed(1)} ${f.uom}`,
-                  `\u20b9${f.estimatedCost.toFixed(0)}`
-                ]),
-                theme: 'grid',
-                headStyles: { fillColor: [94, 106, 210] },
-                foot: [['', '', '', '', '', 'TOTAL', `\u20b9${totalCost.toLocaleString('en-IN')}`]],
-                footStyles: { fillColor: [245, 245, 245], textColor: [0, 0, 0], fontStyle: 'bold' }
-              });
-              // Footer
-              const finalY = doc.lastAutoTable.finalY + 20;
-              doc.setFontSize(9); doc.setTextColor(120);
-              doc.text('Generated by Nirvahana AI \u2014 College Estate Manager', 14, finalY);
-              doc.text('This is an auto-generated purchase order based on menu-driven demand forecasting.', 14, finalY + 5);
-              doc.save(`Purchase_Order_${new Date().toISOString().split('T')[0]}.pdf`);
-            }}>
-              📋 Generate Purchase Order
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Results */}
-      {calculated && !loading && (
-        <>
-          {/* Summary KPIs */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
-            <div style={{ ...cardStyle, padding: 18, background: 'linear-gradient(135deg, var(--accent)08, transparent)', borderColor: 'var(--accent)30' }}>
-              <div style={{ fontSize: 10, color: 'var(--text3)', textTransform: 'uppercase', fontWeight: 600 }}>Total Ingredients</div>
-              <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--text)', fontFamily: 'var(--font-heading)', marginTop: 4 }}>{forecast.length}</div>
-            </div>
-            <div style={{ ...cardStyle, padding: 18, background: shortageItems.length > 0 ? 'linear-gradient(135deg, rgba(240,64,64,0.08), transparent)' : 'linear-gradient(135deg, var(--success)08, transparent)' }}>
-              <div style={{ fontSize: 10, color: 'var(--text3)', textTransform: 'uppercase', fontWeight: 600 }}>Shortage Items</div>
-              <div style={{ fontSize: 26, fontWeight: 800, color: shortageItems.length > 0 ? '#f04040' : 'var(--success)', fontFamily: 'var(--font-heading)', marginTop: 4 }}>{shortageItems.length}</div>
-            </div>
-            <div style={{ ...cardStyle, padding: 18, background: 'linear-gradient(135deg, rgba(245,166,35,0.08), transparent)' }}>
-              <div style={{ fontSize: 10, color: 'var(--text3)', textTransform: 'uppercase', fontWeight: 600 }}>Est. Purchase Cost</div>
-              <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--text)', fontFamily: 'var(--font-heading)', marginTop: 4 }}>₹{totalCost.toLocaleString('en-IN')}</div>
-            </div>
-          </div>
-
-          {/* Shortage Alert */}
-          {shortageItems.length > 0 && (
-            <div style={{
-              ...cardStyle, padding: 16,
-              background: 'linear-gradient(135deg, rgba(240,64,64,0.08), rgba(245,166,35,0.05))',
-              borderColor: 'rgba(240,64,64,0.3)',
-            }}>
-              <div style={{ fontSize: 13, fontWeight: 700, color: '#f04040', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span style={{ fontSize: 18 }}>⚠️</span> Purchase Required — {shortageItems.length} items have insufficient stock
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 10 }}>
-                {shortageItems.map((f, idx) => (
-                  <div key={idx} style={{
-                    background: 'rgba(255,255,255,0.03)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 'var(--radius-sm)',
-                    padding: '12px 14px',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                  }}>
-                    <div>
-                      <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text)' }}>{f.name}</div>
-                      <div style={{ fontSize: 10, color: 'var(--text3)', marginTop: 3 }}>
-                        Need: {f.required.toFixed(1)} {f.uom} | Have: {f.currentStock} {f.uom}
-                      </div>
-                    </div>
-                    <div style={{ textAlign: 'right' }}>
-                      <div style={{ fontSize: 14, fontWeight: 800, color: '#f04040' }}>-{f.shortage.toFixed(1)} {f.uom}</div>
-                      <div style={{ fontSize: 10, color: 'var(--text3)' }}>₹{f.estimatedCost.toFixed(0)}</div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Full Table */}
-          <div style={{ ...cardStyle, padding: 0, overflow: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                  {['Ingredient', 'Category', 'Required', 'Current Stock', 'Shortage', 'Est. Cost', 'Status'].map((h, i) => (
-                    <th key={i} style={{ padding: '13px 14px', textAlign: 'left', fontSize: 10, fontWeight: 700, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '0.8px', background: 'var(--accent-subtle)' }}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {forecast.map((f, idx) => (
-                  <tr key={idx} style={{ borderBottom: '1px solid var(--border)' }}>
-                    <td style={{ padding: '11px 14px', fontWeight: 600, color: 'var(--text)' }}>{f.name}</td>
-                    <td style={{ padding: '11px 14px' }}>
-                      <span style={{ background: 'var(--accent-subtle)', color: 'var(--accent)', padding: '2px 8px', borderRadius: 12, fontSize: 10, fontWeight: 600, border: '1px solid var(--border)' }}>{f.category}</span>
-                    </td>
-                    <td style={{ padding: '11px 14px', fontWeight: 600, color: 'var(--text)' }}>{f.required.toFixed(1)} {f.uom}</td>
-                    <td style={{ padding: '11px 14px', color: 'var(--text2)' }}>{f.currentStock} {f.uom}</td>
-                    <td style={{ padding: '11px 14px', fontWeight: 700, color: f.shortage > 0 ? '#f04040' : 'var(--success)' }}>
-                      {f.shortage > 0 ? `-${f.shortage.toFixed(1)}` : '✓ OK'}
-                    </td>
-                    <td style={{ padding: '11px 14px', color: 'var(--text2)' }}>₹{f.estimatedCost.toFixed(0)}</td>
-                    <td style={{ padding: '11px 14px' }}>
-                      {f.shortage > 0 ? (
-                        <span style={{ background: 'rgba(240,64,64,0.12)', color: '#f04040', padding: '3px 10px', borderRadius: 20, fontSize: 10, fontWeight: 700 }}>PURCHASE</span>
-                      ) : (
-                        <span style={{ background: 'rgba(34,197,94,0.12)', color: 'var(--success)', padding: '3px 10px', borderRadius: 20, fontSize: 10, fontWeight: 700 }}>SUFFICIENT</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
-
-      {!calculated && (
-        <div style={{ ...cardStyle, textAlign: 'center', padding: 60 }}>
-          <div style={{ fontSize: 48, marginBottom: 16 }}>🍽️</div>
-          <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text)', marginBottom: 8 }}>Ready to Analyze</div>
-          <div style={{ fontSize: 12, color: 'var(--text3)', maxWidth: 400, margin: '0 auto', lineHeight: 1.5 }}>
-            Enter your student count and click "Run Forecast" to generate ingredient demand projections based on the weekly menu plan.
-          </div>
         </div>
       )}
     </div>
@@ -1052,7 +881,7 @@ function PurchasesTab() {
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
         {can('add') && (
           <button style={btnPrimary} onClick={() => setShowForm(!showForm)}>
-            {showForm ? '✕ Cancel' : '＋ Add Purchase'}
+            {showForm ? 'Cancel' : 'Add Purchase'}
           </button>
         )}
       </div>
@@ -1061,7 +890,7 @@ function PurchasesTab() {
       {showForm && can('add') && (
         <form onSubmit={handleSubmit} style={cardStyle}>
           <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text)', marginBottom: 18, fontFamily: 'var(--font-heading)' }}>
-            💰 Record Vegetable/Grocery Purchase
+            <Icon name="wallet" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Record Vegetable/Grocery Purchase
           </div>
           <div className="form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14, marginBottom: 16 }}>
             <div>
@@ -1109,7 +938,7 @@ function PurchasesTab() {
             </div>
           </div>
           <button type="submit" disabled={submitting} style={btnPrimary}>
-            {submitting ? 'Saving...' : '💾 Record Purchase'}
+            {submitting ? 'Saving...' : 'Record Purchase'}
           </button>
         </form>
       )}
@@ -1146,7 +975,7 @@ function PurchasesTab() {
                   <td style={{ padding: '12px 14px', fontSize: 11, color: 'var(--text2)' }}>{p.particulars || '—'}</td>
                   {can('delete') && (
                     <td style={{ padding: '12px 14px' }}>
-                      <button style={btnDanger} onClick={() => handleDelete(p._id)}>🗑️</button>
+                      <button style={btnDanger} onClick={() => handleDelete(p._id)}><Icon name="trash" size={16} /></button>
                     </td>
                   )}
                 </tr>
@@ -1159,570 +988,6 @@ function PurchasesTab() {
   );
 }
 
-
-// ═════════════════════════════════════════════════════════════════════════════
-// ═════════════════════════════════════════════════════════════════════════════
-// 6. VEG VEGETABLES CONSUME TAB
-// ═════════════════════════════════════════════════════════════════════════════
-function VegetableLogsTab() {
-  const { can, user } = useAuth();
-  const [items, setItems] = useState([]);
-  const [logs, setLogs] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [showForm, setShowForm] = useState(false);
-  const [search, setSearch] = useState('');
-
-  const [form, setForm] = useState({
-    item: '',
-    date: new Date().toISOString().split('T')[0],
-    quantityUsed: '',
-    quantityDamaged: '',
-    damagedReason: '',
-    issuedTo: '',
-    issuedBy: '',
-    purpose: ''
-  });
-
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [itemsRes, logsRes] = await Promise.all([
-        messAPI.getItems(),
-        messAPI.getVegetableLogs()
-      ]);
-      const vegItems = itemsRes.data.filter(i => i.category === 'VEGETABLE');
-      setItems(vegItems);
-      setLogs(logsRes.data);
-    } catch (e) {
-      console.error(e);
-    }
-    setLoading(false);
-  }, []);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
-
-  const selectedItem = items.find(i => i._id === form.item);
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!form.item) {
-      alert('Please select a vegetable item from the catalog');
-      return;
-    }
-    const used = Number(form.quantityUsed) || 0;
-    const damaged = Number(form.quantityDamaged) || 0;
-
-    if (used < 0 || damaged < 0) {
-      alert('Quantities cannot be negative');
-      return;
-    }
-
-    const totalToReduce = used + damaged;
-
-    if (totalToReduce <= 0) {
-      alert('Quantity used or quantity damaged must be greater than 0');
-      return;
-    }
-
-    if (selectedItem && selectedItem.quantity < totalToReduce) {
-      alert(`Insufficient stock! Available: ${selectedItem.quantity} ${selectedItem.uom}, Requested total: ${totalToReduce} ${selectedItem.uom}`);
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      await messAPI.createVegetableLog({
-        ...form,
-        quantityUsed: used,
-        quantityDamaged: damaged
-      });
-      setForm({
-        item: '',
-        date: new Date().toISOString().split('T')[0],
-        quantityUsed: '',
-        quantityDamaged: '',
-        damagedReason: '',
-        issuedTo: '',
-        issuedBy: '',
-        purpose: ''
-      });
-      setShowForm(false);
-      loadData();
-    } catch (e) {
-      alert(e.response?.data?.message || 'Error recording vegetable log');
-    }
-    setSubmitting(false);
-  };
-
-  const handleDelete = async (id) => {
-    if (!window.confirm('Delete this vegetable log record? This will revert/increase the vegetable item stock.')) return;
-    try {
-      await messAPI.deleteVegetableLog(id);
-      loadData();
-    } catch (e) {
-      alert(e.response?.data?.message || 'Error deleting vegetable log');
-    }
-  };
-
-  const filteredLogs = logs.filter(log => {
-    if (!search) return true;
-    const q = search.toLowerCase();
-    return (
-      (log.itemName || '').toLowerCase().includes(q) ||
-      (log.issuedTo || '').toLowerCase().includes(q) ||
-      (log.issuedBy || '').toLowerCase().includes(q) ||
-      (log.purpose || '').toLowerCase().includes(q) ||
-      (log.damagedReason || '').toLowerCase().includes(q)
-    );
-  });
-
-  const totalUsedWeight = logs.reduce((acc, log) => acc + (log.quantityUsed || 0), 0);
-  const totalDamagedWeight = logs.reduce((acc, log) => acc + (log.quantityDamaged || 0), 0);
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      {/* KPI Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
-        <div style={{ ...cardStyle, padding: 18, background: 'linear-gradient(135deg, var(--accent)08, transparent)', borderColor: 'var(--accent)30' }}>
-          <div style={{ fontSize: 10, color: 'var(--text3)', textTransform: 'uppercase', fontWeight: 600 }}>Total Vegetables Used</div>
-          <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--text)', fontFamily: 'var(--font-heading)', marginTop: 4 }}>
-            {totalUsedWeight.toLocaleString('en-IN')} Kg/Units
-          </div>
-        </div>
-        <div style={{ ...cardStyle, padding: 18, background: 'linear-gradient(135deg, var(--danger, #f04040)08, transparent)', borderColor: 'var(--danger, #f04040)30' }}>
-          <div style={{ fontSize: 10, color: 'var(--text3)', textTransform: 'uppercase', fontWeight: 600 }}>Total Vegetables Damaged</div>
-          <div style={{ fontSize: 26, fontWeight: 800, color: '#f04040', fontFamily: 'var(--font-heading)', marginTop: 4 }}>
-            {totalDamagedWeight.toLocaleString('en-IN')} Kg/Units
-          </div>
-        </div>
-      </div>
-
-      {/* Toolbar */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        {can('add') && (
-          <button style={btnPrimary} onClick={() => setShowForm(!showForm)}>
-            {showForm ? '✕ Cancel' : '＋ Log Veg Consumption & Spoilage'}
-          </button>
-        )}
-        <input
-          placeholder="Search logs..."
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-          style={{ ...inputStyle, maxWidth: 240 }}
-        />
-      </div>
-
-      {/* Form */}
-      {showForm && can('add') && (
-        <form onSubmit={handleSubmit} style={cardStyle}>
-          <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text)', marginBottom: 18, fontFamily: 'var(--font-heading)' }}>
-            🥦 Log Vegetables Consumption & Damaged Quantity
-          </div>
-
-          <div className="form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14, marginBottom: 16 }}>
-            <div>
-              <label style={labelStyle}>Select Vegetable *</label>
-              <SearchableSelect
-                options={items}
-                placeholder="Search vegetable..."
-                value={form.item}
-                onChange={val => setForm({ ...form, item: val })}
-                labelExtractor={i => `${i.name} ${i.nameTelugu ? `(${i.nameTelugu})` : ''} (${i.quantity} ${i.uom} avail)`}
-                valueExtractor={i => i._id}
-              />
-            </div>
-            <div>
-              <label style={labelStyle}>Date Issued *</label>
-              <input style={inputStyle} type="date" required value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} />
-            </div>
-            <div>
-              <label style={labelStyle}>Quantity Used / Consumed *</label>
-              <input style={inputStyle} type="number" step="0.01" min="0" placeholder="e.g. 5" required value={form.quantityUsed} onChange={e => setForm({ ...form, quantityUsed: e.target.value })} />
-            </div>
-            <div>
-              <label style={labelStyle}>Quantity Damaged / Spoilage</label>
-              <input style={inputStyle} type="number" step="0.01" min="0" placeholder="e.g. 1.5" value={form.quantityDamaged} onChange={e => setForm({ ...form, quantityDamaged: e.target.value })} />
-            </div>
-            <div>
-              <label style={labelStyle}>Damaged Reason {Number(form.quantityDamaged) > 0 ? '*' : ''}</label>
-              <input style={inputStyle} placeholder="e.g. Rotten, bugs" required={Number(form.quantityDamaged) > 0} value={form.damagedReason} onChange={e => setForm({ ...form, damagedReason: e.target.value })} />
-            </div>
-            <div>
-              <label style={labelStyle}>Issued To (Cook)</label>
-              <input style={inputStyle} placeholder="e.g. Master Chef" value={form.issuedTo} onChange={e => setForm({ ...form, issuedTo: e.target.value })} />
-            </div>
-            <div>
-              <label style={labelStyle}>Issued By</label>
-              <input style={inputStyle} placeholder="e.g. Mess Incharge" value={form.issuedBy} onChange={e => setForm({ ...form, issuedBy: e.target.value })} />
-            </div>
-            <div>
-              <label style={labelStyle}>Purpose of Cooking</label>
-              <input style={inputStyle} placeholder="e.g. Dinner Curry, Sambar" value={form.purpose} onChange={e => setForm({ ...form, purpose: e.target.value })} />
-            </div>
-          </div>
-
-          <button type="submit" disabled={submitting} style={btnPrimary}>
-            {submitting ? 'Recording...' : '💾 Save Log Entry'}
-          </button>
-        </form>
-      )}
-
-      {/* Historical Table */}
-      {loading ? (
-        <div style={{ textAlign: 'center', padding: 30, color: 'var(--text3)' }}>Loading logs...</div>
-      ) : filteredLogs.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: 30, color: 'var(--text3)' }}>No logs match your search.</div>
-      ) : (
-        <div style={{ ...cardStyle, padding: 0, overflow: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-            <thead>
-              <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                {['Date', 'Vegetable Item', 'Qty Used', 'Qty Damaged', 'Damaged Reason', 'Remaining Stock', 'Issued To', 'Issued By', 'Purpose', can('delete') ? 'Actions' : ''].filter(Boolean).map((h, i) => (
-                  <th key={i} style={{ padding: '12px 14px', textAlign: 'left', fontSize: 10, fontWeight: 700, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '0.8px', background: 'var(--accent-subtle)' }}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {filteredLogs.map(log => {
-                const itemDoc = log.item;
-                const teluguName = itemDoc?.nameTelugu || log.nameTelugu || '';
-                const uomLabel = log.uom || itemDoc?.uom || 'Kg';
-                const remainingQty = itemDoc ? itemDoc.quantity : '—';
-                const threshold = itemDoc ? (itemDoc.threshold || 5) : 5;
-                const isLowStock = itemDoc && remainingQty <= threshold;
-                const isOutOfStock = itemDoc && remainingQty <= 0;
-                
-                return (
-                  <tr key={log._id} style={{ borderBottom: '1px solid var(--border)' }}>
-                    <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
-                      {new Date(log.date || log.createdAt).toLocaleDateString('en-IN')}
-                    </td>
-                    <td style={{ padding: '12px 14px', fontWeight: 600, color: 'var(--text)' }}>
-                      {log.itemName} {teluguName ? `(${teluguName})` : ''}
-                    </td>
-                    <td style={{ padding: '12px 14px', color: 'var(--success)', fontWeight: 700 }}>
-                      {log.quantityUsed} {uomLabel}
-                    </td>
-                    <td style={{ padding: '12px 14px', color: log.quantityDamaged > 0 ? '#f04040' : 'var(--text3)', fontWeight: 700 }}>
-                      {log.quantityDamaged > 0 ? `${log.quantityDamaged} ${uomLabel}` : '0'}
-                    </td>
-                    <td style={{ padding: '12px 14px', fontStyle: 'italic', color: 'var(--text3)' }}>
-                      {log.damagedReason || '—'}
-                    </td>
-                    <td style={{ 
-                      padding: '12px 14px', 
-                      fontWeight: 700, 
-                      color: isOutOfStock ? '#f04040' : isLowStock ? 'var(--warning, #f5a623)' : 'var(--text2)' 
-                    }}>
-                      {isOutOfStock ? '🔴 ' : isLowStock ? '⚠️ ' : ''}
-                      {remainingQty} {uomLabel}
-                    </td>
-                    <td style={{ padding: '12px 14px' }}>{log.issuedTo || '—'}</td>
-                    <td style={{ padding: '12px 14px' }}>{log.issuedBy || '—'}</td>
-                    <td style={{ padding: '12px 14px', fontSize: 11 }}>{log.purpose || '—'}</td>
-                    {can('delete') && (
-                      <td style={{ padding: '12px 14px' }}>
-                        <button style={btnDanger} onClick={() => handleDelete(log._id)}>🗑️</button>
-                      </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// 7. DAILY GROCERIES SUPPLIES TAB
-// ═════════════════════════════════════════════════════════════════════════════
-function DailyGroceriesSuppliesTab() {
-  const { can } = useAuth();
-  const [items, setItems] = useState([]);
-  const [supplies, setSupplies] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [showForm, setShowForm] = useState(false);
-  const [search, setSearch] = useState('');
-
-  const [form, setForm] = useState({
-    item: '',
-    dateIssued: new Date().toISOString().split('T')[0],
-    quantityIssued: '',
-    uom: '',
-    purposeOfUsed: '',
-    purposeOfUsing: '',
-    issuedTo: '',
-    issuedBy: '',
-    particularsExtraCooking: ''
-  });
-
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [itemsRes, suppliesRes] = await Promise.all([
-        messAPI.getItems(),
-        messAPI.getGroceriesSupplies()
-      ]);
-      setItems(itemsRes.data);
-      setSupplies(suppliesRes.data);
-    } catch (e) {
-      console.error(e);
-    }
-    setLoading(false);
-  }, []);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
-
-  const selectedItem = items.find(i => i._id === form.item);
-
-  useEffect(() => {
-    if (selectedItem) {
-      setForm(f => ({ ...f, uom: selectedItem.uom }));
-    } else {
-      setForm(f => ({ ...f, uom: '' }));
-    }
-  }, [form.item, selectedItem]);
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!form.item) {
-      alert('Please select an item from the catalog');
-      return;
-    }
-    if (selectedItem && selectedItem.quantity < Number(form.quantityIssued)) {
-      alert(`Insufficient stock! Available: ${selectedItem.quantity} ${selectedItem.uom}, Requested: ${form.quantityIssued} ${selectedItem.uom}`);
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      await messAPI.createGroceriesSupply({
-        ...form,
-        quantityIssued: Number(form.quantityIssued)
-      });
-      setForm({
-        item: '',
-        dateIssued: new Date().toISOString().split('T')[0],
-        quantityIssued: '',
-        uom: '',
-        purposeOfUsed: '',
-        purposeOfUsing: '',
-        issuedTo: '',
-        issuedBy: '',
-        particularsExtraCooking: ''
-      });
-      setShowForm(false);
-      loadData();
-    } catch (e) {
-      alert(e.response?.data?.message || 'Error recording groceries supply');
-    }
-    setSubmitting(false);
-  };
-
-  const handleDelete = async (id) => {
-    if (!window.confirm('Delete this groceries supply record? This will revert/increase the item stock.')) return;
-    try {
-      await messAPI.deleteGroceriesSupply(id);
-      loadData();
-    } catch (e) {
-      alert(e.response?.data?.message || 'Error deleting groceries supply record');
-    }
-  };
-
-  const filtered = supplies.filter(s => {
-    if (!search) return true;
-    const q = search.toLowerCase();
-    return (
-      (s.itemName || '').toLowerCase().includes(q) ||
-      (s.issuedTo || '').toLowerCase().includes(q) ||
-      (s.issuedBy || '').toLowerCase().includes(q) ||
-      (s.purposeOfUsed || '').toLowerCase().includes(q) ||
-      (s.purposeOfUsing || '').toLowerCase().includes(q)
-    );
-  });
-
-  const totalIssuedCount = filtered.length;
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      {/* KPI Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
-        <div style={{ ...cardStyle, padding: 18, background: 'linear-gradient(135deg, var(--accent)08, transparent)', borderColor: 'var(--accent)30' }}>
-          <div style={{ fontSize: 10, color: 'var(--text3)', textTransform: 'uppercase', fontWeight: 600 }}>Total Groceries Supplies Logged</div>
-          <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--text)', fontFamily: 'var(--font-heading)', marginTop: 4 }}>{supplies.length}</div>
-        </div>
-        <div style={{ ...cardStyle, padding: 18, background: 'linear-gradient(135deg, var(--success)08, transparent)', borderColor: 'var(--success)30' }}>
-          <div style={{ fontSize: 10, color: 'var(--text3)', textTransform: 'uppercase', fontWeight: 600 }}>Filtered Transactions</div>
-          <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--success)', fontFamily: 'var(--font-heading)', marginTop: 4 }}>{totalIssuedCount}</div>
-        </div>
-      </div>
-
-      {/* Toolbar */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        {can('add') && (
-          <button style={btnPrimary} onClick={() => setShowForm(!showForm)}>
-            {showForm ? '✕ Cancel' : '＋ Add Daily Grocery Issue'}
-          </button>
-        )}
-        <input
-          placeholder="Search supplies..."
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-          style={{ ...inputStyle, maxWidth: 240 }}
-        />
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-          <button style={btnSecondary} onClick={async () => {
-            const { default: jsPDF } = await import('jspdf');
-            const { default: autoTable } = await import('jspdf-autotable');
-            const doc = new jsPDF();
-            doc.setFontSize(18); doc.setFont('helvetica', 'bold');
-            doc.text('Daily Groceries Supplies Report', 14, 20);
-            doc.setFontSize(10); doc.setFont('helvetica', 'normal');
-            doc.text(`Generated: ${new Date().toLocaleDateString('en-IN')} | Records: ${filtered.length}`, 14, 28);
-            autoTable(doc, {
-              startY: 35,
-              head: [['Date Issued', 'Item Name', 'Qty Issued', 'UOM', 'Issued To', 'Issued By', 'Purpose of Used', 'Purpose of Using', 'Extra Cooking Particulars']],
-              body: filtered.map(s => [
-                new Date(s.dateIssued).toLocaleDateString('en-IN'),
-                s.itemName || s.item?.name || '—',
-                s.quantityIssued,
-                s.uom || s.item?.uom || '—',
-                s.issuedTo || '—',
-                s.issuedBy || '—',
-                s.purposeOfUsed || '—',
-                s.purposeOfUsing || '—',
-                s.particularsExtraCooking || '—'
-              ]),
-              theme: 'grid', headStyles: { fillColor: [94, 106, 210] },
-              styles: { fontSize: 7 }
-            });
-            doc.save('Daily_Groceries_Supplies_Report.pdf');
-          }}>📄 PDF</button>
-          <button style={btnSecondary} onClick={async () => {
-            const XLSX = await import('xlsx');
-            const ws = XLSX.utils.json_to_sheet(filtered.map(s => ({
-              'Date Issued': new Date(s.dateIssued).toLocaleDateString('en-IN'),
-              'Item Name': s.itemName || s.item?.name || '',
-              'Quantity Issued': s.quantityIssued,
-              'UOM': s.uom || s.item?.uom || '',
-              'Issued To': s.issuedTo || '',
-              'Issued By': s.issuedBy || '',
-              'Purpose of Used': s.purposeOfUsed || '',
-              'Purpose of Using': s.purposeOfUsing || '',
-              'Extra Cooking Particulars': s.particularsExtraCooking || ''
-            })));
-            const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Groceries Supplies');
-            XLSX.writeFile(wb, 'Daily_Groceries_Supplies_Report.xlsx');
-          }}>📗 Excel</button>
-        </div>
-      </div>
-
-      {/* Form */}
-      {showForm && can('add') && (
-        <form onSubmit={handleSubmit} style={cardStyle}>
-          <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text)', marginBottom: 18, fontFamily: 'var(--font-heading)' }}>
-            🥬 Record Daily Grocery Supply/Issue
-          </div>
-          <div className="form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14, marginBottom: 16 }}>
-            <div>
-              <label style={labelStyle}>Item Name *</label>
-              <SearchableSelect
-                options={items}
-                placeholder="Select item..."
-                value={form.item}
-                onChange={val => setForm({ ...form, item: val })}
-                labelExtractor={i => `${i.name} ${i.nameTelugu ? `(${i.nameTelugu})` : ''} (${i.quantity} ${i.uom} avail)`}
-                valueExtractor={i => i._id}
-              />
-            </div>
-            <div>
-              <label style={labelStyle}>Date of Issued *</label>
-              <input style={inputStyle} type="date" required value={form.dateIssued} onChange={e => setForm({ ...form, dateIssued: e.target.value })} />
-            </div>
-            <div>
-              <label style={labelStyle}>Quantity Issued *</label>
-              <input style={inputStyle} required type="number" step="0.01" min="0.01" placeholder="e.g. 10.5" value={form.quantityIssued} onChange={e => setForm({ ...form, quantityIssued: e.target.value })} />
-            </div>
-            <div>
-              <label style={labelStyle}>UOM</label>
-              <input style={{ ...inputStyle, background: 'var(--surface2)', opacity: 0.8 }} disabled placeholder="Auto-populated" value={form.uom} />
-            </div>
-            <div>
-              <label style={labelStyle}>Issued To *</label>
-              <input style={inputStyle} required placeholder="e.g. MAREYAMMA-MASTER" value={form.issuedTo} onChange={e => setForm({ ...form, issuedTo: e.target.value })} />
-            </div>
-            <div>
-              <label style={labelStyle}>Issued By *</label>
-              <input style={inputStyle} required placeholder="e.g. Murali krishna" value={form.issuedBy} onChange={e => setForm({ ...form, issuedBy: e.target.value })} />
-            </div>
-            <div>
-              <label style={labelStyle}>Purpose of Used</label>
-              <input style={inputStyle} placeholder="e.g. SAMBAR, TIFFIN, VEG CURRY" value={form.purposeOfUsed} onChange={e => setForm({ ...form, purposeOfUsed: e.target.value })} />
-            </div>
-            <div>
-              <label style={labelStyle}>Purpose of Using</label>
-              <input style={inputStyle} placeholder="e.g. Daily hostel cooking" value={form.purposeOfUsing} onChange={e => setForm({ ...form, purposeOfUsing: e.target.value })} />
-            </div>
-            <div style={{ gridColumn: 'span 2' }}>
-              <label style={labelStyle}>Particulars for Extra Cooking</label>
-              <input style={inputStyle} placeholder="e.g. FOR FFC PURPOSE 50 MEMBERS EXTRA TIFFIN,LUNCH" value={form.particularsExtraCooking} onChange={e => setForm({ ...form, particularsExtraCooking: e.target.value })} />
-            </div>
-          </div>
-          <button type="submit" disabled={submitting} style={btnPrimary}>
-            {submitting ? 'Saving...' : '✅ Save Grocery Issue'}
-          </button>
-        </form>
-      )}
-
-      {/* Table */}
-      {loading ? (
-        <div style={{ textAlign: 'center', padding: 30, color: 'var(--text3)' }}>Loading supplies data...</div>
-      ) : filtered.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: 30, color: 'var(--text3)' }}>No supplies logged yet.</div>
-      ) : (
-        <div style={{ ...cardStyle, padding: 0, overflow: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-            <thead>
-              <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                {['Date Issued', 'Item Name', 'Qty Issued', 'UOM', 'Issued To', 'Issued By', 'Purpose of Used', 'Purpose of Using', 'Extra Cooking Particulars', can('delete') ? 'Actions' : ''].filter(Boolean).map((h, i) => (
-                  <th key={i} style={{ padding: '12px 14px', textAlign: 'left', fontSize: 10, fontWeight: 700, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '0.8px', background: 'var(--accent-subtle)' }}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map(s => (
-                <tr key={s._id} style={{ borderBottom: '1px solid var(--border)' }}>
-                  <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>{new Date(s.dateIssued).toLocaleDateString('en-IN')}</td>
-                  <td style={{ padding: '12px 14px', fontWeight: 600, color: 'var(--text)' }}>{s.itemName || s.item?.name || '—'}</td>
-                  <td style={{ padding: '12px 14px', fontWeight: 700 }}>{s.quantityIssued}</td>
-                  <td style={{ padding: '12px 14px', color: 'var(--text3)' }}>{s.uom || s.item?.uom || '—'}</td>
-                  <td style={{ padding: '12px 14px' }}>{s.issuedTo || '—'}</td>
-                  <td style={{ padding: '12px 14px' }}>{s.issuedBy || '—'}</td>
-                  <td style={{ padding: '12px 14px', fontSize: 11 }}>{s.purposeOfUsed || '—'}</td>
-                  <td style={{ padding: '12px 14px', fontSize: 11 }}>{s.purposeOfUsing || '—'}</td>
-                  <td style={{ padding: '12px 14px', fontSize: 11, color: 'var(--text2)' }}>{s.particularsExtraCooking || '—'}</td>
-                  {can('delete') && (
-                    <td style={{ padding: '12px 14px' }}>
-                      <button style={btnDanger} onClick={() => handleDelete(s._id)}>🗑️</button>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
-  );
-}
 
 // ═════════════════════════════════════════════════════════════════════════════
 // MAIN MESS PAGE
@@ -1736,24 +1001,19 @@ export default function MessPage() {
   const triggerRefresh = () => setRefreshTrigger(prev => prev + 1);
 
   const allTabs = [
-    { id: 'stock', label: 'Stock Catalog', emoji: '📦' },
-    { id: 'purchases', label: 'Purchases', emoji: '💰' },
-    { id: 'vegetable-logs', label: 'Veg Vegetables Consume', emoji: '🥦' },
-    { id: 'menu', label: 'Weekly Menu', emoji: '🗓️' },
-    { id: 'forecast', label: 'AI Forecast', emoji: '🤖' },
-    { id: 'groceries-supplies', label: 'Daily Groceries Supplies', emoji: '🥬' },
+    { id: 'stock', label: 'Stock Catalog', emoji: 'box' },
+    { id: 'purchases', label: 'Purchases', emoji: 'wallet' },
+    { id: 'menu', label: 'Weekly Menu', emoji: 'calendar' },
   ];
-
-  const tabs = user?.role === 'mess_staff'
-    ? allTabs.filter(t => ['stock', 'vegetable-logs', 'groceries-supplies'].includes(t.id))
-    : allTabs;
+  // Usage is logged in Quick Entry, spoilage in Stock Count, and orders come from the Orders page.
+  const tabs = user?.role === 'mess_staff' ? allTabs.filter(t => t.id === 'stock') : allTabs;
 
   return (
     <div className="page" style={{ maxWidth: 1400, margin: '0 auto' }}>
       {/* Header */}
       <div className="mess-header" style={{ marginBottom: 24, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <span style={{ fontSize: 30 }}>🍽️</span>
+          <span style={{ fontSize: 30 }}><Icon name="utensils" size={25} /></span>
           <div>
             <h1 style={{
               fontSize: 24,
@@ -1766,22 +1026,13 @@ export default function MessPage() {
               Hostel Mess Management
             </h1>
             <p style={{ fontSize: 12, color: 'var(--text3)', margin: '4px 0 0', letterSpacing: '0.3px' }}>
-              Kitchen stock, daily groceries supplies, menu planning & AI-powered demand forecasting
+              Kitchen stock, purchases and the weekly menu
             </p>
           </div>
         </div>
         {can('delete') && (
-          <button 
-            onClick={() => setShowImport(true)} 
-            style={{
-              ...btnPrimary,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              boxShadow: '0 4px 12px var(--accent-glow)'
-            }}
-          >
-            <span style={{ fontSize: 16 }}>📥</span> Import Excel
+          <button type="button" className="ui-btn ui-btn-sm mess-import-btn" onClick={() => setShowImport(true)} title="Import items from an Excel file">
+            <Icon name="download" size={15} />Import Excel
           </button>
         )}
       </div>
@@ -1802,10 +1053,7 @@ export default function MessPage() {
       {/* Tab Content */}
       {activeTab === 'stock' && <StockCatalogTab key={`stock-${refreshTrigger}`} />}
       {activeTab === 'purchases' && user?.role !== 'mess_staff' && <PurchasesTab key={`purchases-${refreshTrigger}`} />}
-      {activeTab === 'vegetable-logs' && <VegetableLogsTab key={`veg-${refreshTrigger}`} />}
       {activeTab === 'menu' && user?.role !== 'mess_staff' && <WeeklyMenuTab key={`menu-${refreshTrigger}`} />}
-      {activeTab === 'forecast' && user?.role !== 'mess_staff' && <AIForecastTab key={`forecast-${refreshTrigger}`} />}
-      {activeTab === 'groceries-supplies' && <DailyGroceriesSuppliesTab key={`groceries-${refreshTrigger}`} />}
 
       {/* Import Modal */}
       {showImport && (

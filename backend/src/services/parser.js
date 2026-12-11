@@ -1,5 +1,6 @@
 // Turns "rice 40kg, oil 5L, 2 packs salt" (English or Telugu units) into structured entries.
-const { unitOf, norm } = require('./matcher');
+const { unitOf, norm, convertQty } = require('./matcher');
+const { wordsToDigits } = require('./spokenNumbers');
 const cfg = require('../config');
 
 const TELUGU_DIGITS = { '౦': '0', '౧': '1', '౨': '2', '౩': '3', '౪': '4', '౫': '5', '౬': '6', '౭': '7', '౮': '8', '౯': '9' };
@@ -33,11 +34,41 @@ function parseSegment(seg) {
   return { raw: s, error: 'no quantity found' };
 }
 
+// Spoken Telugu: meal words, and filler words that carry no item ("we used", "today", ...)
+const TE_MEALS = { 'టిఫిన్': 'BREAKFAST', 'టిఫిను': 'BREAKFAST', 'ఉదయం': 'BREAKFAST', 'పొద్దున': 'BREAKFAST', 'మధ్యాహ్నం': 'LUNCH', 'మధ్యాహ్నము': 'LUNCH', 'లంచ్': 'LUNCH', 'స్నాక్స్': 'SNACKS', 'సాయంత్రం': 'SNACKS', 'రాత్రి': 'DINNER', 'డిన్నర్': 'DINNER' };
+const TE_FILLER = new Set(['వాడాము', 'వాడాం', 'వాడినాము', 'వాడారు', 'వాడాను', 'వాడింది', 'వాడినవి', 'వాడకం', 'ఉపయోగించాము', 'ఉపయోగించాం', 'అయింది', 'అయ్యింది', 'అయినాయి', 'తీసుకున్నాం', 'తీసుకున్నాము', 'ఖర్చు', 'ఈరోజు', 'ఈ', 'రోజు', 'కోసం', 'కి', 'కు', 'లో', 'భోజనం', 'భోజనానికి', 'వంటకి', 'వంటకు']);
+const COUNT_RE = /\d+(?:[.,]\d+)?|\d+\/\d+/g;
+
+// "బియ్యం 40 కిలోలు నూనె 5 లీటర్లు" (no commas, as speech arrives) -> two segments.
+function splitSpoken(seg) {
+  const tokens = seg.split(/\s+/).filter(Boolean);
+  if ((seg.match(COUNT_RE) || []).length < 2) return [seg];
+  const isNum = (w) => /^(\d+(?:[.,]\d+)?|\d+\/\d+)$/.test(w);
+  const parts = []; let cur = [];
+  if (isNum(tokens[0])) {                       // "40 kg rice 5 l oil": cut before every number
+    for (const w of tokens) { if (isNum(w) && cur.length) { parts.push(cur); cur = []; } cur.push(w); }
+  } else {                                      // "rice 40 kg oil 5 l": cut after number (+unit)
+    for (let i = 0; i < tokens.length; i++) {
+      cur.push(tokens[i]);
+      if (isNum(tokens[i])) {
+        if (tokens[i + 1] && unitOf(tokens[i + 1])) cur.push(tokens[++i]);
+        parts.push(cur); cur = [];
+      }
+    }
+  }
+  if (cur.length) { if (parts.length && !cur.some(isNum)) parts[parts.length - 1].push(...cur); else parts.push(cur); }
+  return parts.map((p) => p.join(' '));
+}
+
 function parseUsageText(text) {
-  let t = toAscii(String(text || '')).replace(/^\s*(used|usage|use|consumed|issued|వాడకం|వాడినవి)\s*[:\-]?\s*/iu, '');
+  let t = wordsToDigits(toAscii(String(text || ''))).replace(/^\s*(used|usage|use|consumed|issued|వాడకం|వాడినవి)\s*[:\-]?\s*/iu, '');
   let mealType;
   t = t.replace(/\b(breakfast|tiffin|lunch|snacks?|dinner)\b\s*[:\-]?/i, (w) => { mealType = MEALS[w.toLowerCase().replace(/[^a-z]/g, '')]; return ''; });
-  const segments = t.split(/[,\n;&]+|\s+and\s+/i).map((x) => x.trim()).filter(Boolean);
+  t = t.split(/(\s+)/).map((w) => {
+    if (TE_MEALS[w]) { mealType = mealType || TE_MEALS[w]; return ''; }
+    return TE_FILLER.has(w) ? '' : w;
+  }).join('');
+  const segments = t.split(/[,\n;&]+|\s+(?:and|మరియు|ఇంకా|తర్వాత)\s+/i).map((x) => x.trim()).filter(Boolean).flatMap(splitSpoken);
   const entries = []; const problems = [];
   for (const seg of segments) {
     const p = parseSegment(seg);
@@ -85,4 +116,56 @@ async function transcribeAudio(buffer, mime) {
   }
 }
 
-module.exports = { parseUsageText, parseWithGemini, transcribeAudio, norm };
+/**
+ * Stock-aware parse for Quick Entry voice. Gemini hears the audio (or reads the text) WITH the real stock list,
+ * so it picks items by id instead of guessing spellings: much more accurate for spoken Telugu than
+ * speech-to-text followed by fuzzy matching. Returns { transcript, mealType, lines, problems } or null when
+ * no Gemini key is set (callers then fall back to the local parser).
+ * The model output is untrusted: ids must exist in `items`, quantities are bounded, units are re-checked.
+ */
+async function parseUsageWithStock({ text, audio, mime }, items) {
+  if (!process.env.GEMINI_API_KEY || !items.length) return null;
+  const ids = new Map(items.map((it, i) => [`i${i + 1}`, it]));
+  const list = [...ids].map(([id, it]) => `${id} | ${it.name} | ${it.nameTelugu || '-'} | ${(it.aliases || []).join(', ') || '-'} | ${it.uom}`).join('\n');
+  const prompt = `You help illiterate kitchen staff in a college hostel in Andhra Pradesh / Telangana log what they used.
+${audio ? 'The audio is a voice note, usually in Telugu (village or Hyderabad dialect), sometimes mixed with English or Hindi words.' : `The message is: ${JSON.stringify(String(text).slice(0, 1000))}`}
+Staff say quantities in Telugu words: e.g. "నలభై కిలోలు" = 40 kg, "అర కిలో"/"అరకిలో" = 0.5 kg, "పావు కిలో" = 0.25 kg, "రెండున్నర" = 2.5, "కిలోన్నర" = 1.5 kg, "వంద గ్రాములు" = 100 g.
+Local names: బియ్యం = rice, నూనె = oil, ఉప్పు = salt, కందిపప్పు = toor dal, పెసరపప్పు = moong dal, ఉల్లిపాయలు/ఉల్లి = onion, టమాటా = tomato, బంగాళదుంప/ఆలు = potato, పాలు = milk, పెరుగు = curd, చక్కెర/పంచదార = sugar, కారం = chilli powder, పసుపు = turmeric, గుడ్లు = eggs, చింతపండు = tamarind, అల్లం = ginger, వెల్లుల్లి = garlic, మిర్చి/పచ్చిమిర్చి = green chilli, కొత్తిమీర = coriander, కరివేపాకు = curry leaves.
+
+STOCK LIST (id | English | Telugu | other names | unit):
+${list}
+
+Return ONLY JSON:
+{"transcript":"what was said, written in Telugu script exactly as heard","mealType":"BREAKFAST|LUNCH|SNACKS|DINNER|null","entries":[{"id":"i3","qty":40,"unit":"kg|g|l|ml|pack|bag|nos|"}],"unclear":["words for things said that are NOT in the stock list, or where the amount was not clear"]}
+Rules: use ONLY ids from the stock list. Never guess an amount: if no amount was said for an item, put it in "unclear". Leave unit "" if none was said. Ignore anything that is not kitchen usage.`;
+  try {
+    const { GoogleGenerativeAI } = require('@google/generative-ai');
+    const model = new GoogleGenerativeAI(process.env.GEMINI_API_KEY).getGenerativeModel({ model: cfg.geminiModel, generationConfig: { responseMimeType: 'application/json', temperature: 0 } });
+    const parts = audio ? [{ inlineData: { data: audio.toString('base64'), mimeType: String(mime || 'audio/webm').split(';')[0] } }, { text: prompt }] : [prompt];
+    const out = JSON.parse((await model.generateContent(parts)).response.text());
+    const lines = []; const problems = []; const seen = new Set();
+    for (const e of (Array.isArray(out.entries) ? out.entries : []).slice(0, MAX_AI_ENTRIES)) {
+      const it = ids.get(String(e?.id));
+      const qty = Number(e?.qty);
+      if (!it || !(qty > 0) || qty > MAX_AI_QTY) continue;
+      const unit = e.unit ? unitOf(String(e.unit)) : '';
+      const c = convertQty(qty, unit || '', it.uom);
+      if (!c.ok) { problems.push(`${it.nameTelugu || it.name}: ${c.error}`); continue; }
+      const key = String(it._id);
+      if (seen.has(key)) { lines.find((l) => String(l.item) === key).qtyUsed += c.qty; continue; } // said twice -> add up
+      seen.add(key);
+      lines.push({ item: it._id, name: it.name, nameTelugu: it.nameTelugu, category: it.category, uom: it.uom, qtyUsed: c.qty, available: it.quantity });
+    }
+    for (const u of (Array.isArray(out.unclear) ? out.unclear : []).slice(0, 10)) if (typeof u === 'string' && u.trim()) problems.push(u.trim().slice(0, 80));
+    return {
+      transcript: typeof out.transcript === 'string' ? out.transcript.slice(0, 500) : '',
+      mealType: MEALS[String(out.mealType || '').toLowerCase()] || undefined,
+      lines, problems
+    };
+  } catch (e) {
+    console.error('Stock-aware usage parse failed:', e.message);
+    return null;
+  }
+}
+
+module.exports = { parseUsageText, parseWithGemini, parseUsageWithStock, transcribeAudio, norm };

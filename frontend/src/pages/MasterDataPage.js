@@ -1,11 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
 import { masterAPI } from '../api';
 import { useAuth } from '../context/AuthContext';
+import { Icon } from '../components/ui';
 
 const TAB_CONFIG = {
-  vendors: { label: 'Vendors & Shops', icon: '🏬', color: 'var(--accent)', desc: 'Manage supplier and shop records used during item purchasing', singular: 'Vendor' },
-  departments: { label: 'Departments', icon: '🏢', color: 'var(--info)', desc: 'Manage department records, assign budgets and track spending', singular: 'Department' },
-  particulars: { label: 'Particulars / Purposes', icon: '🏷️', color: 'var(--purple)', desc: 'Manage purpose tags and category labels for distribution records', singular: 'Particular' },
+  vendors: { label: 'Vendors & Shops', icon: 'building', color: 'var(--accent)', desc: 'Manage supplier and shop records used during item purchasing', singular: 'Vendor' },
+  departments: { label: 'Departments', icon: 'building', color: 'var(--info)', desc: 'Manage department records, assign budgets and track spending', singular: 'Department' },
+  particulars: { label: 'Particulars / Purposes', icon: 'tag', color: 'var(--purple)', desc: 'Manage purpose tags and category labels for distribution records', singular: 'Particular' },
 };
 
 // ── Budget progress bar
@@ -109,7 +110,7 @@ export default function MasterDataPage() {
     return (
       <div className="page">
         <div style={{ textAlign: 'center', padding: '80px 24px' }}>
-          <div style={{ fontSize: 48, marginBottom: 16 }}>🔒</div>
+          <div style={{ fontSize: 48, marginBottom: 16 }}><Icon name="lock" size={40} /></div>
           <h3 style={{ fontSize: 18, fontWeight: 600, color: 'var(--text2)', fontFamily: 'var(--font-heading)' }}>Access Restricted</h3>
           <p style={{ color: 'var(--text3)', marginTop: 8 }}>Only administrators can view this page.</p>
         </div>
@@ -127,7 +128,7 @@ export default function MasterDataPage() {
       {/* ── Page Header ── */}
       <div className="page-header">
         <div>
-          <h1 className="page-title">⚙️ Master Data</h1>
+          <h1 className="page-title"><Icon name="settings" size={24} style={{ verticalAlign: '-3px', marginRight: 10, color: 'var(--accent)' }} />Master Data</h1>
           <p className="page-subtitle">Configure autocomplete lists, departments, and budget allocations</p>
         </div>
         {/* Summary Pills */}
@@ -143,8 +144,8 @@ export default function MasterDataPage() {
       </div>
 
       {/* ── Notifications ── */}
-      {success && <div className="alert alert-success">✅ {success}</div>}
-      {error && <div className="alert alert-error">⚠️ {error}</div>}
+      {success && <div className="alert alert-success"><Icon name="check" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />{success}</div>}
+      {error && <div className="alert alert-error"><Icon name="alert" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />{error}</div>}
 
       {/* ── Tab Bar ── */}
       <div className="master-tabs" style={{ display: 'flex', gap: 8, marginBottom: 24 }}>
@@ -169,7 +170,7 @@ export default function MasterDataPage() {
               display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
             }}
           >
-            <span style={{ fontSize: 18 }}>{t.icon}</span>
+            <Icon name={t.icon} size={18} />
             <span>{t.label}</span>
           </button>
         ))}
@@ -193,7 +194,7 @@ export default function MasterDataPage() {
               background: 'var(--surface3)',
               border: '1px solid var(--border)',
               display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18,
-            }}>{cfg.icon}</div>
+            }}><Icon name={cfg.icon} size={20} /></div>
             <div style={{ flex: 1 }}>
               <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text)', fontFamily: 'var(--font-heading)' }}>
                 {cfg.label}
@@ -202,7 +203,7 @@ export default function MasterDataPage() {
             </div>
             {/* Search */}
             <div style={{ position: 'relative' }}>
-              <span style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', fontSize: 13, color: 'var(--text3)' }}>🔍</span>
+              <span style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', fontSize: 13, color: 'var(--text3)' }}><Icon name="search" size={16} /></span>
               <input
                 value={search}
                 onChange={e => setSearch(e.target.value)}
@@ -228,7 +229,7 @@ export default function MasterDataPage() {
             </div>
           ) : filtered.length === 0 ? (
             <div style={{ padding: '48px 24px', textAlign: 'center' }}>
-              <div style={{ fontSize: 36, marginBottom: 12, opacity: 0.4 }}>{cfg.icon}</div>
+              <div style={{ marginBottom: 12, opacity: 0.4 }}><Icon name={cfg.icon} size={36} /></div>
               <p style={{ color: 'var(--text3)', fontSize: 14 }}>
                 {search ? `No results for "${search}"` : `No ${activeTab} added yet. Use the form →`}
               </p>
@@ -297,7 +298,7 @@ export default function MasterDataPage() {
                           <button
                             onClick={() => setEditId(null)}
                             style={{ padding: '6px 10px', background: 'var(--surface3)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', color: 'var(--text3)', fontSize: 12, cursor: 'pointer' }}
-                          >✕</button>
+                          ><Icon name="x" size={16} /></button>
                         </div>
                       ) : (
                         <BudgetBar budget={item.budget} />
@@ -315,7 +316,7 @@ export default function MasterDataPage() {
                         <button
                           onClick={() => { setEditId(item._id); setEditBudget(item.budget || ''); }}
                           style={{ fontSize: 11, color: 'var(--text3)', background: 'none', border: 'none', cursor: 'pointer', marginTop: 2, padding: 0 }}
-                        >✏️ Edit budget</button>
+                        ><Icon name="edit" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Edit budget</button>
                       </div>
                     )}
                     <button
@@ -331,7 +332,7 @@ export default function MasterDataPage() {
                       onMouseEnter={e => { e.currentTarget.style.background = 'rgba(224,49,49,0.15)'; }}
                       onMouseLeave={e => { e.currentTarget.style.background = 'rgba(224,49,49,0.05)'; }}
                       title="Delete"
-                    >🗑</button>
+                    ><Icon name="trash" size={16} /></button>
                   </div>
                 </div>
               ))}
@@ -346,7 +347,7 @@ export default function MasterDataPage() {
           <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
             <div style={{ padding: '18px 20px', borderBottom: '1px solid var(--border)', background: 'var(--bg2)' }}>
               <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)', fontFamily: 'var(--font-heading)' }}>
-                ➕ Add New {cfg.singular}
+                <Icon name="plus" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Add New {cfg.singular}
               </div>
               <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 3 }}>{cfg.desc}</div>
             </div>
@@ -409,7 +410,7 @@ export default function MasterDataPage() {
                   transition: 'all var(--transition)',
                 }}
               >
-                {saving ? '⏳ Saving...' : `+ Add ${cfg.singular}`}
+                {saving ? 'Saving...' : `+ Add ${cfg.singular}`}
               </button>
             </form>
           </div>
@@ -417,7 +418,7 @@ export default function MasterDataPage() {
           {/* Info / Tips Card */}
           <div className="card" style={{ padding: '18px 20px' }}>
             <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '0.8px', marginBottom: 12, fontFamily: 'var(--font-heading)' }}>
-              💡 Quick Tips
+              <Icon name="lightbulb" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Quick Tips
             </div>
             {[
               activeTab === 'vendors' && 'Vendor names appear as autocomplete suggestions when adding new inventory items.',
@@ -436,7 +437,7 @@ export default function MasterDataPage() {
           {activeTab === 'departments' && data.length > 0 && (
             <div className="card" style={{ padding: '18px 20px' }}>
               <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '0.8px', marginBottom: 14, fontFamily: 'var(--font-heading)' }}>
-                📊 Budget Summary
+                <Icon name="chart" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Budget Summary
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {[

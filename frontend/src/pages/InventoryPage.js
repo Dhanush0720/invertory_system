@@ -1,13 +1,16 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { itemsAPI, distributionsAPI, masterAPI, agentsAPI } from '../api';
 import { CATEGORIES, UOM_OPTIONS } from '../api/constants';
 import { useAuth } from '../context/AuthContext';
 import ExcelImportModal from '../components/ExcelImportModal';
+import PickerSelect from '../components/PickerSelect';
 import { useDebounce } from '../hooks/useDebounce';
 import { exportToCSV } from '../utils/csvExporter';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { COLLEGE_NAME } from '../config/logo';
+import { Icon } from '../components/ui';
 
 const emptyForm = {
   segment: '', itemName: '', dateOfPurchase: '', company: '',
@@ -36,14 +39,14 @@ function StockBar({ purchased, distributed, remaining }) {
 }
 
 export default function InventoryPage() {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const [items, setItems] = useState([]);
   const [totalItems, setTotalItems] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [page, setPage] = useState(1);
   const LIMIT = 50;
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get('q') || '');
   const [segFilter, setSegFilter] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -54,6 +57,15 @@ export default function InventoryPage() {
   const [selectedItemDetails, setSelectedItemDetails] = useState(null);
   const [itemDistributions, setItemDistributions] = useState([]);
   const [loadingDetails, setLoadingDetails] = useState(false);
+
+  // Links from the Alerts page arrive as /inventory?item=<id> and open that item's details.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedItem = searchParams.get('item');
+  useEffect(() => {
+    if (!linkedItem) return;
+    setSearchParams({}, { replace: true });
+    itemsAPI.getOne(linkedItem).then((r) => r.data && handleShowDetails(r.data)).catch(() => {});
+  }, [linkedItem]);
 
   const handleShowDetails = async (item) => {
     setSelectedItemDetails(item);
@@ -111,7 +123,7 @@ export default function InventoryPage() {
       setLoading(true);
       await itemsAPI.bulkDelete(selectedIds, reason.trim());
       setSelectedIds([]);
-      setSuccess(`✅ Successfully deleted items.`);
+      setSuccess(`Successfully deleted items.`);
       fetchItems();
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to delete selected items.');
@@ -176,7 +188,7 @@ export default function InventoryPage() {
       });
       setShowBulkDistModal(false);
       setSelectedIds([]);
-      setSuccess(`✅ Successfully distributed ${payloadItems.length} items to ${bulkDistDept}!`);
+      setSuccess(`Successfully distributed ${payloadItems.length} items to ${bulkDistDept}!`);
       fetchItems();
     } catch (err) {
       alert(err.response?.data?.message || 'Failed to distribute items.');
@@ -240,14 +252,13 @@ export default function InventoryPage() {
   useEffect(() => { fetchItems(); }, [fetchItems]);
   useEffect(() => { fetchSuggestions(); }, [fetchSuggestions]);
 
+  // /inventory?action=add (the round + on the phone bar, the command palette) opens the Add Item form directly.
+  const wantsAdd = searchParams.get('action') === 'add';
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('action') === 'add') {
-      // Small timeout to allow items/component loading to settle
-      setTimeout(() => openAdd(), 200);
-      window.history.replaceState({}, document.title, window.location.pathname);
-    }
-  }, [items]);
+    if (!wantsAdd) return;
+    setSearchParams({}, { replace: true });
+    openAdd();
+  }, [wantsAdd]);
 
   const openAdd = () => {
     setEditItem(null);
@@ -575,7 +586,7 @@ export default function InventoryPage() {
       setShowAddModal(false);
       setScannedItems(null);
       fetchItems();
-      setSuccess(`✅ Successfully imported ${itemsToImport.length} items!`);
+      setSuccess(`Successfully imported ${itemsToImport.length} items!`);
       setTimeout(() => setSuccess(''), 3000);
     } catch (err) {
       setError(err.response?.data?.error || err.response?.data?.message || err.message || 'Failed to save scanned items.');
@@ -628,7 +639,7 @@ export default function InventoryPage() {
             dateOfPurchase: data.dateOfPurchase ? new Date(data.dateOfPurchase).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10)
           });
 
-          setSuccess('✅ AI successfully extracted invoice data!');
+          setSuccess('AI successfully extracted invoice data!');
           setTimeout(() => setSuccess(''), 4000);
         } catch (err) {
           setError(err.response?.data?.error || err.response?.data?.message || err.message || 'Failed to parse invoice automatically. Please try again.');
@@ -707,7 +718,7 @@ export default function InventoryPage() {
         dateOfPurchase: mockResult.dateOfPurchase
       });
 
-      setSuccess('✨ [Demo Mode] AI successfully simulated parsing multiple items from sample invoice!');
+      setSuccess('[Demo Mode] AI successfully simulated parsing multiple items from sample invoice!');
       setVisionLoading(false);
       setTimeout(() => setSuccess(''), 4000);
     }, 900);
@@ -788,43 +799,37 @@ export default function InventoryPage() {
       {/* Header */}
       <div className="page-header">
         <div>
-          <h1 className="page-title">📦 Inventory Register</h1>
+          <h1 className="page-title"><Icon name="box" size={24} style={{ verticalAlign: '-3px', marginRight: 10, color: 'var(--accent)' }} />Inventory Register</h1>
           <p className="page-subtitle">{totalItems} items tracked</p>
         </div>
         {can('add') && (
           <div style={{ display: 'flex', gap: 10 }}>
-            <button className="btn btn-secondary" onClick={exportPDF}>📄 Export PDF</button>
-            <button className="btn btn-secondary" onClick={exportCSV}>📊 Export CSV</button>
-            <button className="btn btn-secondary" onClick={() => setShowImportModal(true)}>📥 Import Excel</button>
-            <button className="btn btn-primary" onClick={openAdd}>+ Add Item</button>
+            <button className="btn btn-secondary" onClick={exportPDF}><Icon name="file" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Export PDF</button>
+            <button className="btn btn-secondary" onClick={exportCSV}><Icon name="chart" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Export CSV</button>
+            <button className="btn btn-secondary" onClick={() => setShowImportModal(true)}><Icon name="download" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Import Excel</button>
+            {/* phones add items with the round + in the bottom bar */}
+            <button className="btn btn-primary desktop-only" onClick={openAdd}>+ Add Item</button>
           </div>
         )}
       </div>
 
-      {success && <div className="alert alert-success" style={{ marginBottom: 16 }}>✅ {success}</div>}
+      {success && <div className="alert alert-success" style={{ marginBottom: 16 }}><Icon name="check" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />{success}</div>}
 
       {/* Search & Filter */}
-      <div className="card" style={{ padding: '14px 18px', marginBottom: 16 }}>
+      <div className="card filter-card" style={{ padding: '14px 18px', marginBottom: 16 }}>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
-          <input className="form-control" placeholder="🔍  Search item, company, bill no, date…" style={{ flex: 1, minWidth: 260 }}
+          <input className="form-control" placeholder="Search item, company, bill no, date…" style={{ flex: 1, minWidth: 260 }}
             value={search} onChange={e => setSearch(e.target.value)} />
-          <select className="form-control" style={{ width: 160 }} value={segFilter} onChange={e => setSegFilter(e.target.value)}>
-            <option value="">All Segments</option>
-            {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
-          </select>
+          <PickerSelect value={segFilter} onChange={setSegFilter} options={CATEGORIES} allLabel="All Segments" placeholder="Search segments…" ariaLabel="Segment" style={{ width: 200 }} />
 
-          {/* Date Range Filters */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ fontSize: 11, color: 'var(--text2)', fontWeight: 600 }}>From:</span>
-            <input type="date" className="form-control" style={{ width: 130, fontSize: 12 }} value={startDate} onChange={e => setStartDate(e.target.value)} />
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ fontSize: 11, color: 'var(--text2)', fontWeight: 600 }}>To:</span>
-            <input type="date" className="form-control" style={{ width: 130, fontSize: 12 }} value={endDate} onChange={e => setEndDate(e.target.value)} />
+          {/* Date range: From and To side by side, same size */}
+          <div className="date-range">
+            <label><span>From</span><input type="date" className="form-control" value={startDate} onChange={e => setStartDate(e.target.value)} /></label>
+            <label><span>To</span><input type="date" className="form-control" value={endDate} onChange={e => setEndDate(e.target.value)} /></label>
           </div>
 
           {(startDate || endDate) && (
-            <button className="btn btn-secondary btn-sm" onClick={() => { setStartDate(''); setEndDate(''); }} style={{ padding: '6px 12px', fontSize: 11 }}>✕ Clear Date</button>
+            <button className="btn btn-secondary btn-sm" onClick={() => { setStartDate(''); setEndDate(''); }} style={{ padding: '6px 12px', fontSize: 11 }}><Icon name="x" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Clear Date</button>
           )}
         </div>
       </div>
@@ -836,7 +841,7 @@ export default function InventoryPage() {
             <div className="empty-state"><p>Loading…</p></div>
           ) : items.length === 0 ? (
             <div className="empty-state">
-              <div className="icon">📦</div>
+              <div className="icon"><Icon name="box" size={36} /></div>
               <h3>No items yet</h3>
               <p>Add items manually or import from Excel</p>
             </div>
@@ -923,11 +928,11 @@ export default function InventoryPage() {
                     {can('add') && (
                       <td>
                         <div style={{ display: 'flex', gap: 6 }}>
-                          <button className="btn btn-secondary btn-sm" onClick={() => openDist(item)} title="Record Distribution">🚚</button>
-                          <button className="btn btn-secondary btn-sm" onClick={() => openEdit(item)} title="Edit">✏️</button>
+                          <button className="btn btn-secondary btn-sm" onClick={() => openDist(item)} title="Record Distribution"><Icon name="truck" size={16} /></button>
+                          <button className="btn btn-secondary btn-sm" onClick={() => openEdit(item)} title="Edit"><Icon name="edit" size={16} /></button>
                           {can('delete') && (
                             <button className="btn btn-sm" style={{ background: 'rgba(239,68,68,0.1)', color: '#ef4444', border: '1px solid rgba(239,68,68,0.2)' }}
-                              onClick={() => handleDelete(item._id)} title="Delete">🗑️</button>
+                              onClick={() => handleDelete(item._id)} title="Delete"><Icon name="trash" size={16} /></button>
                           )}
                         </div>
                       </td>
@@ -964,10 +969,10 @@ export default function InventoryPage() {
         <div className="modal-overlay" onClick={e => e.target === e.currentTarget && setShowAddModal(false)}>
           <div className="modal" style={{ maxWidth: scannedItems ? 1150 : 760 }}>
             <div className="modal-header">
-              <h3 className="modal-title">{editItem ? '✏️ Edit Item' : '➕ Add New Item'}</h3>
-              <button className="modal-close" onClick={() => setShowAddModal(false)}>✕</button>
+              <h3 className="modal-title">{editItem ? 'Edit Item' : 'Add New Item'}</h3>
+              <button className="modal-close" onClick={() => setShowAddModal(false)}><Icon name="x" size={16} /></button>
             </div>
-            {error && <div className="alert alert-error">⚠️ {error}</div>}
+            {error && <div className="alert alert-error"><Icon name="alert" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />{error}</div>}
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
               <p style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)', letterSpacing: '0.08em', margin: 0 }}>PURCHASE DETAILS (Columns A–K)</p>
@@ -982,11 +987,11 @@ export default function InventoryPage() {
                       onClick={handleMockVisionUpload}
                       disabled={visionLoading}
                     >
-                      {visionLoading ? 'Scanning...' : '🪄 Scan Sample Invoice (Demo)'}
+                      {visionLoading ? 'Scanning...' : 'Scan Sample Invoice (Demo)'}
                     </button>
                   )}
                   <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', background: 'rgba(168, 85, 247, 0.1)', color: '#a855f7', border: '1px solid rgba(168, 85, 247, 0.3)' }}>
-                    {visionLoading ? 'Scanning...' : '📸 AI Scan Invoice'}
+                    {visionLoading ? 'Scanning...' : 'AI Scan Invoice'}
                     <input type="file" accept="image/*" onChange={handleVisionUpload} style={{ display: 'none' }} disabled={visionLoading} />
                   </label>
                 </div>
@@ -1031,7 +1036,7 @@ export default function InventoryPage() {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                   <p style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)', letterSpacing: '0.08em', margin: 0 }}>EXTRACTED ITEMS ({scannedItems.length})</p>
                   <button type="button" className="btn btn-secondary btn-sm" onClick={handleAddScannedItemRow}>
-                    ➕ Add Item Row
+                    <Icon name="plus" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Add Item Row
                   </button>
                 </div>
 
@@ -1158,7 +1163,7 @@ export default function InventoryPage() {
                               onClick={() => handleRemoveScannedItem(item.tempId)}
                               title="Remove item"
                             >
-                              🗑️
+                              <Icon name="trash" size={16} />
                             </button>
                           </td>
                         </tr>
@@ -1252,7 +1257,7 @@ export default function InventoryPage() {
                 {editItem && Number(form.quantityPurchased) !== Number(editItem.quantityPurchased) && (
                   <div className="form-row">
                     <div className="form-group" style={{ flex: 1 }}>
-                      <label className="form-label" style={{ color: 'var(--warning, #f59e0b)', fontWeight: 'bold' }}>⚠️ Stock Adjustment Reason *</label>
+                      <label className="form-label" style={{ color: 'var(--warning, #f59e0b)', fontWeight: 'bold' }}><Icon name="alert" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Stock Adjustment Reason *</label>
                       <select className="form-control" style={{ borderColor: 'var(--warning, #f59e0b)' }} value={form.varianceReason || ''} onChange={e => setForm({ ...form, varianceReason: e.target.value })} required>
                         <option value="">-- Select reason for quantity change --</option>
                         <option value="Cycle Count Correction">Cycle Count Correction</option>
@@ -1297,10 +1302,10 @@ export default function InventoryPage() {
         <div className="modal-overlay" onClick={e => e.target === e.currentTarget && setShowDistModal(false)}>
           <div className="modal" style={{ maxWidth: 620 }}>
             <div className="modal-header">
-              <h3 className="modal-title">🚚 Record Distribution</h3>
-              <button className="modal-close" onClick={() => setShowDistModal(false)}>✕</button>
+              <h3 className="modal-title"><Icon name="truck" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Record Distribution</h3>
+              <button className="modal-close" onClick={() => setShowDistModal(false)}><Icon name="x" size={16} /></button>
             </div>
-            {error && <div className="alert alert-error">⚠️ {error}</div>}
+            {error && <div className="alert alert-error"><Icon name="alert" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />{error}</div>}
             <p style={{ fontSize: 11, fontWeight: 700, color: '#a855f7', letterSpacing: '0.08em', marginBottom: 14 }}>DISTRIBUTION DETAILS (Columns L–Q)</p>
             <form onSubmit={handleDist}>
               <div className="form-row">
@@ -1369,8 +1374,8 @@ export default function InventoryPage() {
         <div className="modal-overlay" onClick={e => e.target === e.currentTarget && setShowDetailsModal(false)}>
           <div className="modal" style={{ maxWidth: 650, maxHeight: '92vh', overflowY: 'auto' }}>
             <div className="modal-header" style={{ borderBottom: '1px solid var(--border)', paddingBottom: 12 }}>
-              <h3 className="modal-title">📋 Item Detailed View</h3>
-              <button className="modal-close" onClick={() => setShowDetailsModal(false)}>✕</button>
+              <h3 className="modal-title"><Icon name="clipboard" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Item Detailed View</h3>
+              <button className="modal-close" onClick={() => setShowDetailsModal(false)}><Icon name="x" size={16} /></button>
             </div>
             
             <div style={{ display: 'flex', flexDirection: 'column', gap: 20, marginTop: 15 }}>
@@ -1386,7 +1391,7 @@ export default function InventoryPage() {
               
               {/* Stock health & remaining quantity */}
               <div style={{ padding: '16px 20px', background: 'var(--surface2)', borderRadius: 12, border: '1px solid var(--border)' }}>
-                <h4 style={{ margin: '0 0 10px 0', fontSize: 13, fontFamily: 'var(--font-heading)', color: 'var(--text)' }}>📦 Stock Status</h4>
+                <h4 style={{ margin: '0 0 10px 0', fontSize: 13, fontFamily: 'var(--font-heading)', color: 'var(--text)' }}><Icon name="box" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Stock Status</h4>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10, fontSize: 12, color: 'var(--text2)' }}>
                   <span>Purchased Quantity: <strong>{selectedItemDetails.quantityPurchased} {selectedItemDetails.uom}</strong></span>
                   <span>Remaining in Stock: <strong>{selectedItemDetails.quantityRemaining ?? selectedItemDetails.quantityPurchased} {selectedItemDetails.uom}</strong></span>
@@ -1401,7 +1406,7 @@ export default function InventoryPage() {
               {/* Price rates and subtotals */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16 }}>
                 <div style={{ padding: 14, background: 'var(--surface2)', borderRadius: 10, border: '1px solid var(--border)' }}>
-                  <h4 style={{ margin: '0 0 10px 0', fontSize: 11, color: 'var(--text2)', textTransform: 'uppercase', fontWeight: 700 }}>💰 Purchase Cost</h4>
+                  <h4 style={{ margin: '0 0 10px 0', fontSize: 11, color: 'var(--text2)', textTransform: 'uppercase', fontWeight: 700 }}><Icon name="wallet" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Purchase Cost</h4>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                       <span>Unit Cost:</span>
@@ -1415,7 +1420,7 @@ export default function InventoryPage() {
                 </div>
                 
                 <div style={{ padding: 14, background: 'var(--surface2)', borderRadius: 10, border: '1px solid var(--border)' }}>
-                  <h4 style={{ margin: '0 0 10px 0', fontSize: 11, color: 'var(--text2)', textTransform: 'uppercase', fontWeight: 700 }}>🏷️ Tax & Discounts</h4>
+                  <h4 style={{ margin: '0 0 10px 0', fontSize: 11, color: 'var(--text2)', textTransform: 'uppercase', fontWeight: 700 }}><Icon name="tag" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Tax & Discounts</h4>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                       <span>Discount (Flat):</span>
@@ -1437,41 +1442,32 @@ export default function InventoryPage() {
 
               {/* General Metadata */}
               <div style={{ padding: 14, border: '1px solid var(--border)', borderRadius: 10, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px 16px', fontSize: 13 }}>
-                <div>🏬 Shop Name: <strong>{selectedItemDetails.shopName || '—'}</strong></div>
-                <div>🏷️ Asset Type: <strong>{selectedItemDetails.assetType || 'Consumable'}</strong></div>
-                <div style={{ gridColumn: 'span 2', borderTop: '1px solid var(--border)', paddingTop: 6, marginTop: 4 }}>📝 Particulars: <strong>{selectedItemDetails.particulars || '—'}</strong></div>
+                <div><Icon name="building" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Shop Name: <strong>{selectedItemDetails.shopName || '—'}</strong></div>
+                <div><Icon name="tag" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Asset Type: <strong>{selectedItemDetails.assetType || 'Consumable'}</strong></div>
+                <div style={{ gridColumn: 'span 2', borderTop: '1px solid var(--border)', paddingTop: 6, marginTop: 4 }}><Icon name="edit" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Particulars: <strong>{selectedItemDetails.particulars || '—'}</strong></div>
               </div>
 
               {/* Distributions Logs */}
               <div>
-                <h4 style={{ margin: '0 0 10px 0', fontSize: 13, fontFamily: 'var(--font-heading)', color: 'var(--text)' }}>🚚 Distribution Log</h4>
+                <h4 style={{ margin: '0 0 10px 0', fontSize: 13, fontFamily: 'var(--font-heading)', color: 'var(--text)' }}><Icon name="truck" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Distribution Log</h4>
                 {loadingDetails ? (
                   <p style={{ fontSize: 12, color: 'var(--text2)', textAlign: 'center', padding: '10px 0' }}>Loading distribution logs...</p>
                 ) : itemDistributions.length === 0 ? (
                   <p style={{ fontSize: 12, color: 'var(--text2)', fontStyle: 'italic', textAlign: 'center', padding: '10px 0' }}>No distributions recorded for this item yet.</p>
                 ) : (
-                  <div style={{ maxHeight: 150, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
-                    <table>
-                      <thead style={{ background: 'var(--surface2)', position: 'sticky', top: 0, zIndex: 1 }}>
-                        <tr>
-                          <th>Date</th>
-                          <th>Qty Distributed</th>
-                          <th>Department</th>
-                          <th>Handover Person</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {itemDistributions.map(dist => (
-                          <tr key={dist._id}>
-                            <td>{new Date(dist.dateOfDistribution).toLocaleDateString('en-IN')}</td>
-                            <td style={{ fontWeight: 700 }}>{dist.quantityDistributed} {dist.uom || 'Nos'}</td>
-                            <td>{dist.distributedToDepartment}</td>
-                            <td style={{ color: 'var(--text)' }}>{dist.distributedTo || '—'}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  // a plain list: the window already scrolls, so no second scroll box inside it
+                  <ul className="dist-log">
+                    {itemDistributions.map(dist => (
+                      <li key={dist._id}>
+                        <span className="dist-log-qty">{dist.quantityDistributed} {dist.uom || 'Nos'}</span>
+                        <span className="dist-log-main">
+                          <b>{dist.distributedToDepartment}</b>{dist.distributedTo ? ` · ${dist.distributedTo}` : ''}
+                          {dist.authorisedBy && <small>Allowed by {dist.authorisedBy}</small>}
+                        </span>
+                        <span className="dist-log-date">{new Date(dist.dateOfDistribution).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+                      </li>
+                    ))}
+                  </ul>
                 )}
               </div>
 
@@ -1492,20 +1488,20 @@ export default function InventoryPage() {
             <span>selected</span>
           </div>
           <button className="bulk-btn" onClick={handleBulkExportSelected}>
-            📥 Export Selected
+            <Icon name="download" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Export Selected
           </button>
           {can('add') && (
             <button className="bulk-btn" onClick={openBulkDistributeModal}>
-              🚚 Distribute Selected
+              <Icon name="truck" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Distribute Selected
             </button>
           )}
           {user?.role === 'admin' && (
             <button className="bulk-btn danger" onClick={handleBulkDelete}>
-              🗑️ Delete Selected
+              <Icon name="trash" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Delete Selected
             </button>
           )}
           <button className="bulk-btn" onClick={() => setSelectedIds([])} style={{ opacity: 0.7 }}>
-            ✕ Deselect
+            <Icon name="x" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Deselect
           </button>
         </div>
       )}
@@ -1515,8 +1511,8 @@ export default function InventoryPage() {
         <div className="modal-overlay" onClick={() => setShowBulkDistModal(false)}>
           <div className="modal" style={{ maxWidth: 620 }} onClick={e => e.stopPropagation()}>
             <div className="modal-header">
-              <h3 className="heading" style={{ fontSize: 16 }}>🚚 Bulk Distribute ({selectedIds.length} items)</h3>
-              <button className="close-btn" onClick={() => setShowBulkDistModal(false)}>✕</button>
+              <h3 className="heading" style={{ fontSize: 16 }}><Icon name="truck" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Bulk Distribute ({selectedIds.length} items)</h3>
+              <button className="close-btn" onClick={() => setShowBulkDistModal(false)}><Icon name="x" size={16} /></button>
             </div>
             <div className="modal-body" style={{ maxHeight: '70vh', overflowY: 'auto' }}>
               <div className="grid-2" style={{ marginBottom: 14 }}>
