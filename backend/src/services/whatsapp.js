@@ -27,6 +27,32 @@ async function graphSend(payload) {
  */
 const outbox = []; // WA_DRY_RUN=true records messages here instead of sending (local dev and tests)
 
+// Is the OpenWA gateway actually reachable with a ready session? Checked for real (not just "a URL is set"),
+// cached for a minute. Note: OPENWA_URL=http://localhost:... only works when the backend runs on the same
+// machine as OpenWA; a hosted backend (Render) needs a public address for it.
+let openwaCache = { at: 0, value: null };
+async function openwaStatus() {
+  if (!(cfg.openwa && cfg.openwa.url && cfg.openwa.apiKey)) return { configured: false, ready: false };
+  if (openwaCache.value && Date.now() - openwaCache.at < 60000) return openwaCache.value;
+  let value;
+  try {
+    const res = await fetch(`${cfg.openwa.url}/api/sessions`, { headers: { 'X-API-Key': cfg.openwa.apiKey }, signal: AbortSignal.timeout(4000) });
+    if (!res.ok) value = { configured: true, ready: false, error: `OpenWA answered HTTP ${res.status}` };
+    else {
+      const list = await res.json().catch(() => []);
+      const sessions = Array.isArray(list) ? list : (list?.data || list?.sessions || []);
+      const s = cfg.openwa.sessionId ? sessions.find((x) => x.id === cfg.openwa.sessionId) : sessions.find((x) => x.status === 'ready' || x.engineLoaded);
+      value = s && (s.status === 'ready' || s.engineLoaded)
+        ? { configured: true, ready: true }
+        : { configured: true, ready: false, error: s ? `session "${s.name || s.id}" is ${s.status}` : 'no WhatsApp session is connected in OpenWA' };
+    }
+  } catch (e) {
+    value = { configured: true, ready: false, error: `cannot reach OpenWA at ${cfg.openwa.url} (${e.name === 'TimeoutError' ? 'timed out' : e.message})` };
+  }
+  openwaCache = { at: Date.now(), value };
+  return value;
+}
+
 async function sendText(to, body) {
   const phone = normalizePhone(to);
   if (!phone) return { ok: false, provider: 'none', error: 'no recipient' };
@@ -38,11 +64,13 @@ async function sendText(to, body) {
       let sessionId = cfg.openwa.sessionId;
       if (!sessionId) {
         const listRes = await fetch(`${cfg.openwa.url}/api/sessions`, {
-          headers: { 'X-API-Key': cfg.openwa.apiKey }
+          headers: { 'X-API-Key': cfg.openwa.apiKey }, signal: AbortSignal.timeout(5000)
         });
-        const sessions = await listRes.json().catch(() => []);
-        const active = Array.isArray(sessions) ? sessions.find(s => s.status === 'ready' || s.engineLoaded) : null;
+        const list = await listRes.json().catch(() => []);
+        const sessions = Array.isArray(list) ? list : (list?.data || list?.sessions || []);
+        const active = sessions.find(s => s.status === 'ready' || s.engineLoaded);
         if (active) sessionId = active.id;
+        else console.error('OpenWA: no connected WhatsApp session, message not sent');
       }
 
       if (sessionId) {
@@ -53,7 +81,8 @@ async function sendText(to, body) {
             'X-API-Key': cfg.openwa.apiKey,
             'Content-Type': 'application/json'
           },
-          body: JSON.stringify({ chatId, text: String(body) })
+          body: JSON.stringify({ chatId, text: String(body) }),
+          signal: AbortSignal.timeout(15000)
         });
         const json = await res.json().catch(() => ({}));
         if (res.ok) return { ok: true, provider: 'openwa', id: json?.messageId };
@@ -120,4 +149,4 @@ async function downloadMedia(mediaId) {
   return { buffer: Buffer.from(await bin.arrayBuffer()), mime: meta.mime_type || 'audio/ogg' };
 }
 
-module.exports = { outbox, sendText, notifyManager, normalizePhone, isManager, managerPhones, downloadMedia };
+module.exports = { outbox, openwaStatus, sendText, notifyManager, normalizePhone, isManager, managerPhones, downloadMedia };

@@ -24,8 +24,10 @@ router.get('/today', protect, authorize(...READ), route(async (req, res) => {
   const data = await buildDigestData();
   // Today is the kitchen screen: college-inventory alerts live on the Alerts page instead.
   const alerts = await Alert.find({ status: 'active', source: { $ne: 'item' }, item: null }).sort({ severity: 1, createdAt: -1 }).limit(20);
-  const waConfigured = !!(cfg.wa.token && cfg.wa.phoneId) || !!cfg.wa.callmebotKey || !!(cfg.openwa && cfg.openwa.url && cfg.openwa.apiKey);
-  res.json({ ...data, alerts, text: digestText(data), whatsapp: { configured: waConfigured, managerSet: !!cfg.managerPhone } });
+  // "configured" means a message can really go out now: Cloud API / CallMeBot keys, or an OpenWA that answers with a ready session.
+  const ow = await require('../services/whatsapp').openwaStatus();
+  const waConfigured = !!(cfg.wa.token && cfg.wa.phoneId) || !!cfg.wa.callmebotKey || ow.ready;
+  res.json({ ...data, alerts, text: digestText(data), whatsapp: { configured: waConfigured, managerSet: !!cfg.managerPhone, openwaProblem: ow.configured && !ow.ready ? ow.error : null } });
 }));
 
 router.get('/inbox', protect, authorize(...READ), route(async (req, res) => {

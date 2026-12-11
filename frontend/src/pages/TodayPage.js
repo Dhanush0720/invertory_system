@@ -138,6 +138,7 @@ export default function TodayPage() {
           </span>
           <span>
             {!data.whatsapp.configured ? t('today.waSetup') : t('today.waManager')}
+            {data.whatsapp.openwaProblem && <span style={{ display: 'block', marginTop: 2 }}>OpenWA: {data.whatsapp.openwaProblem}</span>}
           </span>
         </div>
       )}
