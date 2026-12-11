@@ -1,6 +1,7 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import * as XLSX from 'xlsx';
 import { messAPI } from '../api';
+import { Icon } from './ui';
 
 const normalizeUOM = (uom) => {
   if (!uom) return 'Kg';
@@ -114,7 +115,7 @@ function StepBadge({ n, active, done }) {
       background: done ? '#22c55e' : active ? 'var(--accent)' : 'var(--border)',
       color: done || active ? 'white' : 'var(--text3)',
       border: done || active ? 'none' : '1px solid var(--border)',
-    }}>{done ? '✓' : n}</div>
+    }}>{done ? <Icon name="check" size={14} /> : n}</div>
   );
 }
 
@@ -227,7 +228,7 @@ export default function MessExcelImportModal({ onClose, onImported }) {
     // Check required fields
     const missing = fields.filter(f => f.required && !mappedKeys.includes(f.key));
     if (missing.length > 0) {
-      alert(`⚠️ Mapping Required:\nPlease map the following mandatory columns:\n\n${missing.map(m => m.label).join('\n')}`);
+      alert(`Mapping Required:\nPlease map the following mandatory columns:\n\n${missing.map(m => m.label).join('\n')}`);
       return;
     }
 
@@ -309,8 +310,8 @@ export default function MessExcelImportModal({ onClose, onImported }) {
       }}>
         {/* Header */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 14 }}>
-          <h3 style={{ margin: 0, fontFamily: 'var(--font-heading)', fontSize: 16, color: 'var(--text)' }}>📥 Mess Excel Import Wizard</h3>
-          <button style={{ background: 'none', border: 'none', color: 'var(--text3)', cursor: 'pointer', fontSize: 18 }} onClick={onClose}>✕</button>
+          <h3 style={{ margin: 0, fontFamily: 'var(--font-heading)', fontSize: 16, color: 'var(--text)' }}><Icon name="upload" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Mess Excel Import Wizard</h3>
+          <button style={{ background: 'none', border: 'none', color: 'var(--text3)', cursor: 'pointer', fontSize: 18 }} onClick={onClose}><Icon name="x" size={16} /></button>
         </div>
 
         {/* Steps */}
@@ -366,7 +367,7 @@ export default function MessExcelImportModal({ onClose, onImported }) {
                   background: dragOver ? 'var(--accent-subtle)' : 'var(--surface2)',
                 }}
               >
-                <div style={{ fontSize: 44, marginBottom: 12 }}>📊</div>
+                <div style={{ fontSize: 44, marginBottom: 12 }}><Icon name="chart" size={37} /></div>
                 <h4 style={{ margin: '0 0 6px 0', fontFamily: 'var(--font-heading)' }}>Select Excel Spreadsheet</h4>
                 <p style={{ color: 'var(--text3)', fontSize: 12, margin: '0 0 14px 0' }}>Supports .xlsx, .xls, .csv</p>
                 <button type="button" style={btnSecondary}>Choose File</button>
@@ -497,7 +498,7 @@ export default function MessExcelImportModal({ onClose, onImported }) {
               <button style={btnSecondary} onClick={() => setStep(2)}>← Back</button>
               {validRows.length > 0 && (
                 <button style={btnPrimary} onClick={handleImport} disabled={importing}>
-                  {importing ? '⏳ Importing...' : `✅ Import ${validRows.length} Records`}
+                  {importing ? 'Importing...' : `Import ${validRows.length} Records`}
                 </button>
               )}
             </div>
@@ -509,13 +510,13 @@ export default function MessExcelImportModal({ onClose, onImported }) {
           <div style={{ textAlign: 'center', padding: '10px 0', display: 'flex', flexDirection: 'column', gap: 16 }}>
             {result.error ? (
               <>
-                <div style={{ fontSize: 50 }}>❌</div>
+                <div style={{ fontSize: 50 }}><Icon name="x" size={42} /></div>
                 <h3 style={{ margin: 0, color: '#f04040', fontFamily: 'var(--font-heading)' }}>Import Transaction Failed</h3>
                 <p style={{ color: 'var(--text2)', fontSize: 13, margin: '0 auto', maxWidth: 450 }}>{result.error}</p>
               </>
             ) : (
               <>
-                <div style={{ fontSize: 50 }}>🎉</div>
+                <div style={{ fontSize: 50 }}><Icon name="check" size={42} /></div>
                 <h3 style={{ margin: 0, color: 'var(--success)', fontFamily: 'var(--font-heading)' }}>Import Completed Successfully!</h3>
                 <div style={{ display: 'flex', gap: 12, justifyContent: 'center', margin: '10px 0' }}>
                   <div style={{ padding: '14px 24px', background: 'rgba(34,197,94,0.08)', border: '1px solid rgba(34,197,94,0.2)', borderRadius: 'var(--radius-lg)' }}>

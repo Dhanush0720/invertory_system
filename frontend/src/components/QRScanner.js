@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Html5QrcodeScanner } from 'html5-qrcode';
 import { adminAPI } from '../api';
+import { Icon } from './ui';
 
 const QRScanner = ({ onClose }) => {
   const [scanResult, setScanResult] = useState(null);
@@ -53,8 +54,8 @@ const QRScanner = ({ onClose }) => {
     <div className="qr-scanner-overlay" style={styles.overlay}>
       <div className="qr-scanner-modal card" style={styles.modal}>
         <div style={styles.header}>
-          <h3 style={{ margin: 0, color: 'var(--text)' }}>📷 Scan Asset QR</h3>
-          <button className="btn" onClick={onClose} style={styles.closeBtn}>✕</button>
+          <h3 style={{ margin: 0, color: 'var(--text)' }}><Icon name="camera" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Scan Asset QR</h3>
+          <button className="btn" onClick={onClose} style={styles.closeBtn}><Icon name="x" size={16} /></button>
         </div>
         
         {!scanResult && !error && (
@@ -65,7 +66,7 @@ const QRScanner = ({ onClose }) => {
 
         {error && (
           <div style={styles.resultBox}>
-            <p style={{ color: 'var(--danger)', fontWeight: 'bold' }}>❌ {error}</p>
+            <p style={{ color: 'var(--danger)', fontWeight: 'bold' }}><Icon name="x" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />{error}</p>
             <button className="btn primary" onClick={() => { setError(null); document.getElementById('html5-qrcode-button-camera-start')?.click(); }}>Scan Again</button>
           </div>
         )}
@@ -83,7 +84,7 @@ const QRScanner = ({ onClose }) => {
             <div style={styles.actions}>
               {scanResult.assetType !== 'Fixed Asset' && (
                 <button className="btn warning" onClick={handleQuickDeduct} disabled={scanResult.quantityRemaining <= 0}>
-                  ⚡ Quick Deduct 1 Unit
+                  <Icon name="bolt" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Quick Deduct 1 Unit
                 </button>
               )}
               <button className="btn" onClick={() => { setScanResult(null); }}>Scan Next</button>

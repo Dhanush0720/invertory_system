@@ -2,6 +2,8 @@ import React, { useRef, useState } from 'react';
 import { opsAPI, messAPI } from '../api';
 import { useLang } from '../i18n';
 import { Icon, Card, Segmented, Chip, useToast, errMsg, fmtQty } from '../components/ui';
+import VoiceEntry from '../components/VoiceEntry';
+import { useAuth } from '../context/AuthContext';
 
 const guessMeal = () => { const h = new Date().getHours() + new Date().getMinutes() / 60; return h < 10.5 ? 'BREAKFAST' : h < 15.5 ? 'LUNCH' : h < 18.5 ? 'SNACKS' : 'DINNER'; };
 
@@ -14,6 +16,10 @@ export default function QuickEntryPage() {
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
   const recRef = useRef(null);
+  const { user } = useAuth();
+  // Kitchen staff (many cannot read or write) land on the voice screen; managers keep the typing screen.
+  const [mode, setModeState] = useState(() => localStorage.getItem('quickMode') || (user?.role === 'mess_staff' ? 'voice' : 'type'));
+  const setMode = (m) => { localStorage.setItem('quickMode', m); setModeState(m); };
   const SR = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
 
   const check = async () => {
@@ -29,7 +35,7 @@ export default function QuickEntryPage() {
     setBusy(true);
     try {
       await messAPI.logConsumption({ mealType: meal, itemsUsed: preview.lines.map((l) => ({ item: l.item, qtyUsed: l.qtyUsed })), particulars: 'Quick entry' });
-      toast(`${t('quick.logged')} ✔`);
+      toast(t('quick.logged'));
       setText(''); setPreview(null);
     } catch (e) { toast(errMsg(e), 'bad'); } finally { setBusy(false); }
   };
@@ -48,7 +54,11 @@ export default function QuickEntryPage() {
 
   return (
     <div className="page" style={{ maxWidth: 720 }}>
-      <div className="page-header"><h1 className="page-title">{t('quick.title')}</h1><p className="page-subtitle">{t('quick.sub')}</p></div>
+      <div className="page-header" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+        <div><h1 className="page-title">{t('quick.title')}</h1>{mode === 'type' && <p className="page-subtitle">{t('quick.sub')}</p>}</div>
+        <Segmented value={mode} onChange={setMode} options={[{ value: 'voice', icon: 'mic', label: t('voice.mode.voice') }, { value: 'type', icon: 'clipboard', label: t('voice.mode.type') }]} />
+      </div>
+      {mode === 'voice' ? <VoiceEntry meal={meal} setMeal={setMeal} /> : <>
       <Card>
         <div className="ui-field" style={{ marginTop: 8 }}>
           <label className="ui-label">{t('quick.meal')}</label>
@@ -82,6 +92,7 @@ export default function QuickEntryPage() {
           )}
         </div>
       )}
+      </>}
     </div>
   );
 }

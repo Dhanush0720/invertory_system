@@ -52,13 +52,13 @@ function matchItem(query, items) {
 
 // ── units ──
 const UNIT_WORDS = {
-  kg: ['kg', 'kgs', 'kilo', 'kilos', 'kilogram', 'kilograms', 'కిలో', 'కిలోలు', 'కేజీ', 'కేజీలు'],
-  g: ['g', 'gm', 'gms', 'gram', 'grams', 'గ్రా', 'గ్రాములు'],
-  l: ['l', 'lt', 'ltr', 'ltrs', 'litre', 'litres', 'liter', 'liters', 'లీటర్', 'లీటర్లు'],
-  ml: ['ml', 'mls'],
-  pack: ['pack', 'packs', 'packet', 'packets', 'ప్యాకెట్', 'ప్యాకెట్లు'],
-  bag: ['bag', 'bags', 'బస్తా', 'బస్తాలు'],
-  nos: ['nos', 'no', 'pcs', 'pc', 'piece', 'pieces', 'number', 'numbers']
+  kg: ['kg', 'kgs', 'kilo', 'kilos', 'kilogram', 'kilograms', 'కిలో', 'కిలోలు', 'కిలోల', 'కేజీ', 'కేజీలు', 'కేజీల', 'కిలోగ్రాము', 'కిలోగ్రాములు'],
+  g: ['g', 'gm', 'gms', 'gram', 'grams', 'గ్రా', 'గ్రాము', 'గ్రాములు', 'గ్రాముల'],
+  l: ['l', 'lt', 'ltr', 'ltrs', 'litre', 'litres', 'liter', 'liters', 'లీటర్', 'లీటరు', 'లీటర్లు', 'లీటర్ల'],
+  ml: ['ml', 'mls', 'ఎంఎల్', 'మిల్లీలీటర్', 'మిల్లీలీటర్లు'],
+  pack: ['pack', 'packs', 'packet', 'packets', 'ప్యాకెట్', 'ప్యాకెట్లు', 'పాకెట్', 'పాకెట్లు', 'ప్యాక్'],
+  bag: ['bag', 'bags', 'బస్తా', 'బస్తాలు', 'సంచి', 'సంచులు', 'బ్యాగ్', 'బ్యాగులు'],
+  nos: ['nos', 'no', 'pcs', 'pc', 'piece', 'pieces', 'number', 'numbers', 'ముక్కలు', 'కాయలు', 'కాయ']
 };
 const UNIT_LOOKUP = Object.fromEntries(Object.entries(UNIT_WORDS).flatMap(([k, v]) => v.map((w) => [norm(w), k])));
 const unitOf = (word) => UNIT_LOOKUP[norm(word)] || null;

@@ -1,4 +1,6 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense } from 'react';
+import { useLocation } from 'react-router-dom';
+import PageErrorBoundary, { lazyWithReload as lazy } from './components/PageErrorBoundary';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LangProvider } from './i18n';
@@ -20,6 +22,7 @@ const OrdersPage       = lazy(() => import('./pages/OrdersPage'));
 const InboxPage        = lazy(() => import('./pages/InboxPage'));
 const QuickEntryPage   = lazy(() => import('./pages/QuickEntryPage'));
 const StockCountPage   = lazy(() => import('./pages/StockCountPage'));
+const AlertsPage       = lazy(() => import('./pages/AlertsPage'));
 
 function PageLoader() {
   return (
@@ -38,7 +41,11 @@ const PrivateRoute = ({ children, adminOnly }) => {
   return children;
 };
 
-const page = (Component, props = {}) => <Suspense fallback={<PageLoader />}><Component {...props} /></Suspense>;
+function SafePage({ children }) {
+  const { pathname } = useLocation();
+  return <PageErrorBoundary resetKey={pathname}><Suspense fallback={<PageLoader />}>{children}</Suspense></PageErrorBoundary>;
+}
+const page = (Component, props = {}) => <SafePage><Component {...props} /></SafePage>;
 const adminPage = (Component) => <PrivateRoute adminOnly>{page(Component)}</PrivateRoute>;
 
 function App() {
@@ -49,7 +56,7 @@ function App() {
           <BrowserRouter>
             <Routes>
               <Route path="/login" element={<LoginPage />} />
-              <Route path="/reset-password/:token" element={<LoginPage />} />
+              <Route path="/reset-password/:token" element={<Navigate to="/login" replace />} />
               <Route path="/" element={<PrivateRoute><Layout /></PrivateRoute>}>
                 <Route index element={page(TodayPage)} />
                 <Route path="dashboard" element={page(Dashboard)} />
@@ -60,6 +67,7 @@ function App() {
                 <Route path="stock-count" element={page(StockCountPage)} />
                 <Route path="inventory" element={page(InventoryPage)} />
                 <Route path="distributions" element={page(DistributionsPage)} />
+                <Route path="alerts" element={page(AlertsPage)} />
                 <Route path="mess" element={page(MessPage)} />
                 <Route path="users" element={adminPage(UsersPage)} />
                 <Route path="master" element={adminPage(MasterDataPage)} />

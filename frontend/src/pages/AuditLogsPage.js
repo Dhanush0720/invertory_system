@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { auditAPI } from '../api';
 import { useDebounce } from '../hooks/useDebounce';
 import { exportToCSV } from '../utils/csvExporter';
+import { Icon } from '../components/ui';
 
 export default function AuditLogsPage() {
   const [logs, setLogs] = useState([]);
@@ -84,10 +85,10 @@ export default function AuditLogsPage() {
     <div className="page">
       <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
-          <h1 className="page-title">🛡️ Audit Logs</h1>
+          <h1 className="page-title"><Icon name="shield" size={24} style={{ verticalAlign: '-3px', marginRight: 10, color: 'var(--accent)' }} />Audit Logs</h1>
           <p className="page-subtitle">Track all inventory actions across the system.</p>
         </div>
-        <button className="btn btn-secondary" onClick={exportCSV}>📊 Export CSV</button>
+        <button className="btn btn-secondary" onClick={exportCSV}><Icon name="chart" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Export CSV</button>
       </div>
 
       {/* Search & Filter */}
@@ -95,7 +96,7 @@ export default function AuditLogsPage() {
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <input 
             className="form-control" 
-            placeholder="🔍  Search logs by notes, item, or user name…" 
+            placeholder="Search logs by notes, item, or user name…" 
             style={{ flex: 1, minWidth: 200 }}
             value={search} 
             onChange={e => setSearch(e.target.value)} 

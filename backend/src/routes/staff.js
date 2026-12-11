@@ -40,6 +40,7 @@ router.put('/:id', protect, authorize(...MANAGE), route(async (req, res) => {
   res.json(s);
 }));
 router.delete('/:id', protect, authorize('admin', 'mess'), route(async (req, res) => { // soft delete: keeps attendance history
+  if (!isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid id');
   const s = await Staff.findByIdAndUpdate(req.params.id, { $set: { isActive: false } }, { new: true });
   if (!s) throw new HttpError(404, 'Staff member not found');
   res.json({ message: 'Staff member deactivated' });
@@ -51,7 +52,8 @@ router.get('/attendance', protect, authorize(...READ), route(async (req, res) =>
   res.json({ date, roster: await rosterFor(date) });
 }));
 router.post('/attendance', protect, authorize(...MANAGE), route(async (req, res) => {
-  const { staffId, date = todayStr(), status, note } = req.body;
+  const { staffId, date = todayStr(), status } = req.body;
+  const note = req.body.note === undefined ? undefined : String(req.body.note).slice(0, 300);
   if (!isValidObjectId(staffId)) throw new HttpError(400, 'Invalid staff id');
   if (!['present', 'late', 'absent', 'leave', 'off'].includes(status)) throw new HttpError(400, 'Invalid status');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new HttpError(400, 'Invalid date');

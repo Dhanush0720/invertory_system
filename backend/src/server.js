@@ -18,7 +18,7 @@ app.disable('x-powered-by');
 
 const frontendOrigins = (process.env.FRONTEND_URL || 'http://localhost:3000')
   .split(',')
-  .map((origin) => origin.trim())
+  .map((origin) => origin.trim().replace(/\/+$/, '')) // browsers send Origin without a trailing slash
   .filter(Boolean);
 
 function isDevLanOrigin(origin = '') {
@@ -51,21 +51,39 @@ const authLimiter = rateLimit({
   message: { message: 'Too many login attempts. Please try again later.' }
 });
 
+// AI endpoints call paid Gemini APIs: cap them per user/IP so one account cannot burn the quota.
+const aiLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: Number(process.env.AI_RATE_LIMIT_MAX) || 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: { xForwardedForHeader: false },
+  message: { message: 'AI request limit reached. Please try again later.' }
+});
+
 const { startScheduler } = require('./jobs/agentJob');
 
 if (process.env.TRUST_PROXY === 'true') {
   app.set('trust proxy', 1);
 }
 
+// This server only returns JSON and uploaded files, so it can use a very strict CSP.
 app.use(helmet({
-  crossOriginResourcePolicy: { policy: 'cross-origin' }
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+  contentSecurityPolicy: {
+    useDefaults: false,
+    directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"], baseUri: ["'none'"], formAction: ["'none'"] }
+  },
+  hsts: { maxAge: 31536000, includeSubDomains: true },
+  referrerPolicy: { policy: 'no-referrer' }
 }));
+// Auth uses a Bearer header, not cookies, so the browser never needs to send credentials cross-origin.
 app.use(cors({
   origin(origin, callback) {
     if (isAllowedCorsOrigin(origin)) return callback(null, true);
     return callback(new Error('Origin not allowed by CORS'));
   },
-  credentials: true
+  credentials: false
 }));
 app.use(apiLimiter);
 app.use(mongoSanitize({ replaceWith: '_' }));
@@ -75,7 +93,9 @@ app.use(express.json({
 }));
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 
-app.use('/api/auth/login', authLimiter);
+// Every unauthenticated account endpoint is brute-force/abuse prone, not only login.
+['/api/auth/login', '/api/auth/register', '/api/auth/forgot-password', '/api/auth/reset-password'].forEach((p) => app.use(p, authLimiter));
+['/api/alerts/ask', '/api/agents/vision', '/api/agents/forecast', '/api/ops/voice-usage', '/api/ops/parse-usage'].forEach((p) => app.use(p, aiLimiter));
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/items', require('./routes/items'));
 app.use('/api/mess', require('./routes/messRoutes'));
@@ -97,18 +117,26 @@ app.use('/api/whatsapp', require('./routes/whatsappRoutes'));
 app.get('/', (req, res) => res.json({ message: 'College Inventory API Running' }));
 app.get('/healthz', (req, res) => res.json({ status: 'ok' }));
 
+// Unknown routes get a plain JSON 404 instead of Express's HTML page.
+app.use((req, res) => res.status(404).json({ message: 'Not found' }));
+
 app.use((err, req, res, next) => {
+  if (!err) return next();
   if (err.name === 'MulterError') {
     return res.status(400).json({ message: err.message });
   }
   if (err.message === 'Origin not allowed by CORS') {
     return res.status(403).json({ message: err.message });
   }
-  if (err) {
-    console.error(err);
-    return res.status(500).json({ message: 'Internal server error' });
+  if (err.message && err.message.startsWith('Only PDF, JPEG, PNG, and WEBP')) {
+    return res.status(400).json({ message: err.message });
   }
-  return next();
+  // Client errors from body parsing (bad JSON, body too large) keep their status but never their internals.
+  if (err.status >= 400 && err.status < 500) {
+    return res.status(err.status).json({ message: err.type === 'entity.too.large' ? 'Request body too large' : 'Malformed request' });
+  }
+  console.error(err);
+  return res.status(500).json({ message: 'Internal server error' });
 });
 
 function validateRequiredEnv() {

@@ -30,7 +30,7 @@ export default function TodayPage() {
   useEffect(() => { load(); const id = setInterval(load, 60000); return () => clearInterval(id); }, [load]);
 
   const decide = async (id, decision) => {
-    try { await staffAPI.decide(id, decision); toast(decision === 'approved' ? '✔' : '✖'); load(); } catch (e) { toast(errMsg(e), 'bad'); }
+    try { await staffAPI.decide(id, decision); toast(decision === 'approved' ? 'Approved' : 'Rejected'); load(); } catch (e) { toast(errMsg(e), 'bad'); }
   };
   const sendDigest = async () => {
     setBusy(true);

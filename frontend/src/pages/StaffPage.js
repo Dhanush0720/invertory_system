@@ -39,7 +39,7 @@ export default function StaffPage() {
     try {
       const body = { ...form, graceMinutes: Number(form.graceMinutes) };
       if (form._id) await staffAPI.update(form._id, body); else await staffAPI.create(body);
-      setForm(null); toast(t('common.save') + ' ✔'); load();
+      setForm(null); toast(t('common.save')); load();
     } catch (e) { toast(errMsg(e), 'bad'); }
   };
   const pending = leaves.filter((l) => l.status === 'pending');

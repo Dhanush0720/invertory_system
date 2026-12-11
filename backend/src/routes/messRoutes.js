@@ -12,6 +12,11 @@ const StockAdjustment = require('../models/StockAdjustment');
 const HttpError = require('../services/httpError');
 const { applyConsumption } = require('../services/consumption');
 const { buildForecast } = require('../services/forecast');
+const { escapeRegex, isValidObjectId } = require('../utils/validation');
+
+// Case-insensitive exact name match. Names come from uploaded spreadsheets, so they must be escaped
+// before being used in a regex (otherwise "(a+)+$" freezes the server, or ".*" matches every item).
+const exactNameRegex = (name) => new RegExp(`^${escapeRegex(name)}$`, 'i');
 
 const fail = (res, err, fallback = 'Request failed') =>
   err instanceof HttpError ? res.status(err.status).json({ message: err.message }) :
@@ -20,6 +25,7 @@ const fail = (res, err, fallback = 'Request failed') =>
 
 // Fields staff may edit on a catalog item. Quantity changes go through adjustStock() so they are always recorded.
 const ITEM_FIELDS = ['name', 'nameTelugu', 'aliases', 'category', 'uom', 'unitWeightKg', 'costPerUnit', 'vendor', 'leadTimeDays'];
+const SERVED_LOG_FIELDS = ['date', 'mealType', 'itemsNames', 'foodLeftOver', 'feedback', 'boysHostel', 'girlsHostel', 'externals', 'trainers', 'guestsFaculty', 'staffWardens', 'others'];
 
 async function adjustStock(item, newQty, reason, kind, userId) {
   const qty = Number(newQty);
@@ -70,14 +76,29 @@ router.get('/items', protect, async (req, res) => {
 // POST /api/mess/items - Add a new catalog item
 router.post('/items', protect, authorize('admin', 'mess', 'mess_staff'), async (req, res) => {
   try {
-    if (req.user.role !== 'admin') {
-      delete req.body.threshold;
+    // Only copy known, editable fields. Never pass req.body straight to the database (mass assignment).
+    const data = {};
+    for (const k of ITEM_FIELDS) if (req.body[k] !== undefined) data[k] = req.body[k];
+    if (req.body.quantity !== undefined) {
+      const qty = Number(req.body.quantity);
+      if (!Number.isFinite(qty) || qty < 0) return res.status(400).json({ message: 'Quantity must be 0 or more' });
+      data.quantity = qty;
     }
-    const newItem = await MessItem.create(req.body);
+    if (req.user.role === 'admin' && req.body.threshold !== undefined) {
+      const threshold = Number(req.body.threshold);
+      if (!Number.isFinite(threshold) || threshold < 0) return res.status(400).json({ message: 'Threshold must be 0 or more' });
+      data.threshold = threshold;
+    }
+    if (['admin', 'mess'].includes(req.user.role) && ['auto', 'manual'].includes(req.body.thresholdMode)) {
+      data.thresholdMode = req.body.thresholdMode;
+    }
+    if (data.vendor !== undefined && data.vendor !== null && data.vendor !== '' && !isValidObjectId(data.vendor)) {
+      return res.status(400).json({ message: 'Invalid vendor' });
+    }
+    if (data.vendor === '') delete data.vendor;
+    const newItem = await MessItem.create(data);
     res.status(201).json(newItem);
-  } catch (err) {
-    res.status(400).json({ message: err.message || 'Failed to add mess item' });
-  }
+  } catch (err) { fail(res, err, 'Failed to add mess item'); }
 });
 
 // PUT /api/mess/items/:id - Update item details (whitelisted). Quantity changes require a reason and are recorded.
@@ -114,12 +135,57 @@ router.post('/items/:id/count', protect, authorize('admin', 'mess', 'mess_staff'
 // GET /api/mess/adjustments - history of stock corrections / counts
 router.get('/adjustments', protect, authorize('admin', 'mess', 'mess_staff'), async (req, res) => {
   try {
+    if (req.query.item && !isValidObjectId(req.query.item)) return res.status(400).json({ message: 'Invalid item id' });
     const q = req.query.item ? { item: req.query.item } : {};
     res.json(await StockAdjustment.find(q).sort('-createdAt').limit(200).populate('item', 'name uom').populate('by', 'name'));
   } catch (err) { fail(res, err); }
 });
 
 // DELETE /api/mess/items/:id - Remove catalog item
+// GET /api/mess/items/:id/history -> one item's story: month by month how much was bought, used and spoiled
+// (last 12 months, India time) plus its most recent entries. Read-only.
+const monthOf = (field) => ({ $dateToString: { format: '%Y-%m', date: field, timezone: 'Asia/Kolkata' } });
+router.get('/items/:id/history', protect, async (req, res) => {
+  try {
+    if (!isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid item id');
+    const item = await MessItem.findById(req.params.id).lean();
+    if (!item) throw new HttpError(404, 'Item not found');
+    const oid = item._id;
+    const since = new Date(); since.setMonth(since.getMonth() - 11, 1); since.setHours(0, 0, 0, 0);
+    const [bought, used, spoiled, purchases, logs] = await Promise.all([
+      MessPurchase.aggregate([
+        { $match: { item: oid, purchaseDate: { $gte: since } } },
+        { $group: { _id: monthOf('$purchaseDate'), qty: { $sum: '$quantityPurchased' },
+          spent: { $sum: { $cond: [{ $gt: ['$totalCost', 0] }, '$totalCost', { $multiply: ['$quantityPurchased', { $ifNull: ['$unitPrice', 0] }] }] } } } }
+      ]),
+      MessConsumption.aggregate([
+        { $match: { date: { $gte: since }, 'itemsUsed.item': oid } }, { $unwind: '$itemsUsed' }, { $match: { 'itemsUsed.item': oid } },
+        { $group: { _id: monthOf('$date'), qty: { $sum: '$itemsUsed.qtyUsed' } } }
+      ]),
+      MessConsumption.aggregate([
+        { $match: { date: { $gte: since }, 'spoilage.item': oid } }, { $unwind: '$spoilage' }, { $match: { 'spoilage.item': oid } },
+        { $group: { _id: monthOf('$date'), qty: { $sum: '$spoilage.qtySpoiled' } } }
+      ]),
+      MessPurchase.find({ item: oid }).sort({ purchaseDate: -1 }).limit(15).lean(),
+      MessConsumption.find({ $or: [{ 'itemsUsed.item': oid }, { 'spoilage.item': oid }] }).sort({ date: -1 }).limit(15).lean()
+    ]);
+    const months = {};
+    const at = (m) => (months[m] = months[m] || { month: m, bought: 0, used: 0, spoiled: 0, spent: 0 });
+    bought.forEach((r) => { at(r._id).bought = r.qty; at(r._id).spent = r.spent; });
+    used.forEach((r) => { at(r._id).used = r.qty; });
+    spoiled.forEach((r) => { at(r._id).spoiled = r.qty; });
+    const same = (x) => String(x.item) === String(oid);
+    const recent = [
+      ...purchases.map((p) => ({ date: p.purchaseDate, kind: 'bought', qty: p.quantityPurchased, note: p.company || p.shopName || p.billNo || '' })),
+      ...logs.flatMap((l) => [
+        ...(l.itemsUsed || []).filter(same).map((u) => ({ date: l.date, kind: 'used', qty: u.qtyUsed, note: l.mealType || '' })),
+        ...(l.spoilage || []).filter(same).map((u) => ({ date: l.date, kind: 'spoiled', qty: u.qtySpoiled, note: u.reason || '' }))
+      ])
+    ].sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 15);
+    res.json({ item, months: Object.values(months).sort((a, b) => b.month.localeCompare(a.month)), recent });
+  } catch (err) { fail(res, err, 'Failed to load item history'); }
+});
+
 router.delete('/items/:id', protect, authorize('admin', 'mess'), async (req, res) => {
   try {
     const varianceReason = req.body.varianceReason || req.query.varianceReason;
@@ -278,14 +344,12 @@ router.get('/served-logs', protect, async (req, res) => {
 // POST /api/mess/served-logs - Log a served meal
 router.post('/served-logs', protect, authorize('admin', 'mess', 'mess_staff'), async (req, res) => {
   try {
-    const newLog = await MessServedLog.create({
-      ...req.body,
-      recordedBy: req.user._id
-    });
+    // Whitelist fields; total is always computed by the model, and recordedBy is always the caller.
+    const data = { recordedBy: req.user._id };
+    for (const k of SERVED_LOG_FIELDS) if (req.body[k] !== undefined) data[k] = req.body[k];
+    const newLog = await MessServedLog.create(data);
     res.status(201).json(newLog);
-  } catch (err) {
-    res.status(400).json({ message: err.message || 'Failed to log served meal' });
-  }
+  } catch (err) { fail(res, err, 'Failed to log served meal'); }
 });
 
 // DELETE /api/mess/served-logs/:id - Delete a served meal log
@@ -336,7 +400,7 @@ router.post('/bulk-import-items', protect, authorize('admin', 'mess'), async (re
         const nameTelugu = (row.nameTelugu || '').toString().trim() || undefined;
 
         // Check if exists
-        let itemDoc = await MessItem.findOne({ name: { $regex: new RegExp(`^${name}$`, 'i') } });
+        let itemDoc = await MessItem.findOne({ name: exactNameRegex(name) });
         if (itemDoc) {
           // Merge / update quantity
           itemDoc.quantity += quantity;
@@ -398,7 +462,7 @@ router.post('/bulk-import-purchases', protect, authorize('admin', 'mess'), async
         const particulars = (row.particulars || '').toString().trim() || undefined;
 
         // Resolve MessItem
-        let itemDoc = await MessItem.findOne({ name: { $regex: new RegExp(`^${itemName}$`, 'i') } });
+        let itemDoc = await MessItem.findOne({ name: exactNameRegex(itemName) });
         if (!itemDoc) {
           // Create a placeholder item in the catalog
           itemDoc = await MessItem.create({
@@ -471,7 +535,7 @@ router.post('/bulk-import-consumption', protect, authorize('admin', 'mess'), asy
 
         const uom = normalizeUOM(row.uom);
         // Resolve MessItem
-        let itemDoc = await MessItem.findOne({ name: { $regex: new RegExp(`^${itemName}$`, 'i') } });
+        let itemDoc = await MessItem.findOne({ name: exactNameRegex(itemName) });
         if (!itemDoc) {
           // Create placeholder
           itemDoc = await MessItem.create({
@@ -666,7 +730,7 @@ router.post('/groceries-supplies/bulk-import', protect, authorize('admin', 'mess
         const issuedBy = (row.issuedBy || 'N/A').toString().trim();
         const dateIssued = row.dateIssued || new Date().toISOString();
 
-        const messItem = await MessItem.findOne({ name: new RegExp('^' + itemName + '$', 'i') });
+        const messItem = await MessItem.findOne({ name: exactNameRegex(itemName) });
         if (!messItem) throw new Error(`Item "${itemName}" not found in catalog`);
 
         if (messItem.quantity < quantityIssued) {

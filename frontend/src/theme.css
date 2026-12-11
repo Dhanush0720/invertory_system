@@ -142,4 +142,20 @@ table tbody tr:hover { background: color-mix(in srgb, var(--surface2) 70%, trans
   .ui-btn { min-height: var(--tap); }
   .ui-btn-sm { min-height: 36px; }
   .ui-input, .ui-select, .ui-textarea { font-size: 16px; } /* stops iOS zoom-on-focus */
+
+  /* Inventory | Mess switch in the top bar */
+  .side-switch { display: flex; flex: 1; max-width: 240px; background: var(--surface2); border: 1px solid var(--border); border-radius: 999px; padding: 3px; gap: 2px; }
+  .side-switch button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; border: none; border-radius: 999px; background: transparent;
+    color: var(--text3); font: 700 13px var(--font-heading); cursor: pointer; transition: background .2s, color .2s; white-space: nowrap; }
+  .side-switch button.on { background: var(--accent); color: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.18); }
+
+  /* Side drawer must cover the bottom menu and the chat button, and fit short screens */
+  .sidebar { z-index: 1200; height: 100dvh; width: min(300px, 86vw) !important; }
+  .sidebar-overlay { z-index: 1150; }
+  .sidebar-logo { padding: 18px 18px 14px; }
+  .sidebar-logo h2 { font-size: 13px; }
+  .nav-section { padding: 10px 12px; min-height: 0; }
+  .sidebar-footer { padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); }
+  .sidebar-footer .user-card { flex-direction: row; text-align: left; gap: 10px; }
+  .sidebar-footer .user-info { flex: 1; min-width: 0; }
 }

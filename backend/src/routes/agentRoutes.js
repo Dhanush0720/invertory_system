@@ -23,7 +23,7 @@ router.post('/vision', protect, authorize('admin', 'staff'), async (req, res) =>
         res.status(200).json(data);
     } catch (err) {
         console.error("Vision Route Error:", err);
-        res.status(500).json({ error: err.message || "Failed to parse receipt text." });
+        res.status(500).json({ error: "Failed to parse receipt text." });
     }
 });
 

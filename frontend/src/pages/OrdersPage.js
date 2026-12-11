@@ -50,7 +50,7 @@ export default function OrdersPage() {
   const createFor = (sup) => run(`c${sup.vendor.id}`, async () => {
     await ordersAPI.create({ vendorId: sup.vendor.id, lines: sup.lines.map((l) => ({ item: l.item, qty: l.qty })) });
     setTab('all');
-  }, t('orders.create') + ' ✔');
+  }, t('orders.create'));
 
   const headcount = sug ? Object.entries(sug.headcount || {}).map(([m, n]) => `${t(`meal.${m.toUpperCase()}`)} ${n}`).join(' · ') : '';
   const waiting = orders.filter((o) => o.status === 'pending_approval').length;
@@ -104,7 +104,7 @@ export default function OrdersPage() {
                   <td style={{ maxWidth: 320 }}>{o.lines.slice(0, 3).map((l) => `${l.name} ${fmtQty(l.qty)}${l.uom}`).join(', ')}{o.lines.length > 3 && ` +${o.lines.length - 3}`}</td>
                   <td><div style={{ display: 'grid', gap: 6 }}><Chip tone={TONE[o.status]}>{t(`orders.status.${o.status}`)}</Chip><Pipeline status={o.status} /></div></td>
                   <td><div className="ui-actions">
-                    {canManage && o.status === 'pending_approval' && <button className="ui-btn ui-btn-primary ui-btn-sm" disabled={busy === o._id} onClick={() => run(o._id, () => ordersAPI.approve(o._id), 'Sent ✔')}><Icon name="send" size={13} />{t('orders.approveSend')}</button>}
+                    {canManage && o.status === 'pending_approval' && <button className="ui-btn ui-btn-primary ui-btn-sm" disabled={busy === o._id} onClick={() => run(o._id, () => ordersAPI.approve(o._id), 'Sent')}><Icon name="send" size={13} />{t('orders.approveSend')}</button>}
                     {canManage && o.status === 'sent' && <button className="ui-btn ui-btn-sm" onClick={() => run(o._id, () => ordersAPI.confirm(o._id))}>{t('orders.markConfirmed')}</button>}
                     {['sent', 'confirmed'].includes(o.status) && <button className="ui-btn ui-btn-sm" onClick={() => setReceiving({ order: o, qty: Object.fromEntries(o.lines.map((l) => [l.item, String(Math.max(0, l.qty - (l.qtyReceived || 0)))])) })}>{t('orders.receive')}</button>}
                     {canManage && ['pending_approval', 'sent', 'confirmed'].includes(o.status) && <button className="ui-btn ui-btn-sm ui-btn-danger" onClick={() => window.confirm(`${t('orders.cancel')}?`) && run(o._id, () => ordersAPI.cancel(o._id))}>{t('common.cancel')}</button>}
@@ -122,7 +122,7 @@ export default function OrdersPage() {
             <button className="ui-btn ui-btn-primary" onClick={() => run('recv', async () => {
               await ordersAPI.receive(receiving.order._id, receiving.order.lines.map((l) => ({ item: l.item, qtyReceived: Number(receiving.qty[l.item]) || 0 })));
               setReceiving(null);
-            }, 'Stock updated ✔')}>{t('common.save')}</button></>}>
+            }, 'Stock updated')}>{t('common.save')}</button></>}>
           <p className="ui-row-sub" style={{ marginBottom: 12 }}>Enter what actually arrived. Stock and purchase records are updated.</p>
           {receiving.order.lines.map((l) => (
             <div className="ui-row" key={l.item}>

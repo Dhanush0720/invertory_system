@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { dashboardAPI, itemsAPI, agentsAPI, messAPI } from '../api';
+import { dashboardAPI, itemsAPI, agentsAPI } from '../api';
 import { CATEGORIES } from '../api/constants';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
@@ -7,8 +7,9 @@ import {
 } from 'recharts';
 
 // 1. IMPORT ADDED HERE
-import SmartAlerts from '../components/SmartAlerts'; 
 import AskNirvahana from '../components/AskJarvis';
+import { Link } from 'react-router-dom';
+import { Icon } from '../components/ui';
 // jsPDF is dynamically imported on-demand for performance (saves ~400KB from initial bundle)
 
 const PALETTE = ['#f97316','#3b82f6','#22c55e','#a855f7','#ec4899','#f59e0b','#06b6d4','#84cc16','#ef4444','#10b981'];
@@ -31,10 +32,10 @@ const fmtQty = (n) => {
 const fmtFull = (n) => `₹${Number(n).toLocaleString('en-IN')}`;
 
 const QUICK_FILTERS = [
-  { label: '🔴 Out of Stock', key: 'outofstock' },
-  { label: '🟡 Low Stock',    key: 'lowstock'   },
-  { label: '🟢 In Stock',     key: 'instock'    },
-  { label: '💰 High Value',   key: 'highvalue'  },
+  { label: 'Out of Stock', key: 'outofstock' },
+  { label: 'Low Stock',    key: 'lowstock'   },
+  { label: 'In Stock',     key: 'instock'    },
+  { label: 'High Value',   key: 'highvalue'  },
 ];
 
 function CurrencyTooltip({ active, payload, label }) {
@@ -96,8 +97,6 @@ export default function Dashboard() {
   const [forecast, setForecast] = useState(null);
   const [loading, setLoading]   = useState(true);
   const [activeTab, setActiveTab] = useState('overview');
-  const [messItems, setMessItems] = useState([]);
-  const [messMenu, setMessMenu]   = useState([]);
 
   // inventory filter state
   const [search,           setSearch]           = useState('');
@@ -135,18 +134,6 @@ export default function Dashboard() {
         console.error("Failed to load forecast", err);
         setForecast("Forecast currently unavailable.");
       });
-
-    messAPI.getItems()
-      .then(res => {
-        setMessItems(Array.isArray(res.data) ? res.data : []);
-      })
-      .catch(console.error);
-
-    messAPI.getMenu()
-      .then(res => {
-        setMessMenu(Array.isArray(res.data) ? res.data : []);
-      })
-      .catch(console.error);
   }, []);
 
   const [segmentSearch, setSegmentSearch] = useState('');
@@ -238,12 +225,6 @@ export default function Dashboard() {
     doc.save(`${deptData.department}_Audit_Report.pdf`);
   };
 
-  // Mess Snapshot computed values
-  const messLowStock = messItems.filter(i => i.quantity <= i.threshold && i.quantity > 0).length;
-  const messOutOfStock = messItems.filter(i => i.quantity <= 0).length;
-  const messStockValue = messItems.reduce((a, i) => a + (i.quantity * i.costPerUnit), 0);
-  const todayDay = new Date().toLocaleDateString('en-US', { weekday: 'long' });
-  const todayMenu = messMenu.find(m => m.dayOfWeek === todayDay);
 
   if (loading) return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 300, flexDirection: 'column', gap: 16 }}>
@@ -291,7 +272,7 @@ export default function Dashboard() {
     <div className="page">
       <div className="page-header">
         <div>
-          <h1 className="page-title">📊 Dashboard</h1>
+          <h1 className="page-title"><Icon name="chart" size={24} style={{ verticalAlign: '-3px', marginRight: 10, color: 'var(--accent)' }} />Dashboard</h1>
           <p className="page-subtitle">Inventory overview — {stats ? stats.totalItems : 0} items tracked</p>
         </div>
       </div>
@@ -302,7 +283,7 @@ export default function Dashboard() {
           <div style={{ flex: 1, minWidth: 240, position: 'relative' }}>
             <input 
               className="form-control" 
-              placeholder="🔍  Search item name, brand, bill no, shop, date…" 
+              placeholder="Search item name, brand, bill no, shop, date…" 
               style={{ width: '100%', paddingRight: search ? 36 : 14 }}
               value={search} 
               onChange={e => setSearch(e.target.value)} 
@@ -312,12 +293,12 @@ export default function Dashboard() {
                 onClick={() => setSearch('')}
                 style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: 'var(--text3)', cursor: 'pointer', fontSize: 14 }}
               >
-                ✕
+                <Icon name="x" size={16} />
               </button>
             )}
           </div>
           <select className="form-control" style={{ width: 190 }} value={catFilter} onChange={e => setCatFilter(e.target.value)}>
-            <option value="">📂 All Segments</option>
+            <option value="">All Segments</option>
             {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
           <select className="form-control" style={{ width: 170 }} value={sortBy} onChange={e => setSortBy(e.target.value)}>
@@ -326,7 +307,7 @@ export default function Dashboard() {
             <option value="purchased">Sort: Most Purchased</option>
             <option value="cost">Sort: Highest Cost</option>
           </select>
-          {hasFilters && <button className="btn btn-secondary btn-sm" onClick={clearFilters}>✕ Clear Filters</button>}
+          {hasFilters && <button className="btn btn-secondary btn-sm" onClick={clearFilters}><Icon name="x" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Clear Filters</button>}
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <span style={{ fontSize: 12, color: 'var(--text2)', fontWeight: 600 }}>Quick:</span>
@@ -351,7 +332,7 @@ export default function Dashboard() {
         <div className="card" style={{ marginBottom: 24, padding: 0, overflow: 'hidden', borderColor: 'var(--accent)', animation: 'fadeIn 0.25s ease' }}>
           <div style={{ padding: '12px 18px', background: 'var(--surface2)', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 16 }}>🔍</span>
+              <span style={{ fontSize: 16 }}><Icon name="search" size={16} /></span>
               <strong style={{ fontSize: 13, color: 'var(--text)' }}>Search & Filter Results</strong>
               <span className="badge badge-default" style={{ fontSize: 11, background: 'var(--accent-glow)', color: 'var(--accent)', borderColor: 'var(--accent)' }}>
                 {filteredItems.length} items
@@ -359,12 +340,12 @@ export default function Dashboard() {
             </div>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               <span style={{ fontSize: 11, color: 'var(--text3)' }}>Showing matching inventory directly below search</span>
-              <button className="btn btn-secondary btn-sm" style={{ padding: '3px 8px', fontSize: 11 }} onClick={clearFilters}>Close Results ✕</button>
+              <button className="btn btn-secondary btn-sm" style={{ padding: '3px 8px', fontSize: 11 }} onClick={clearFilters}>Close Results<Icon name="x" size={16} style={{ verticalAlign: '-3px', marginLeft: 6 }} /></button>
             </div>
           </div>
           <div style={{ overflowX: 'auto', maxHeight: 420 }}>
             {filteredItems.length === 0 ? (
-              <div className="empty-state" style={{ padding: 30 }}><div className="icon">🔍</div><h3>No items match your search</h3><p style={{ fontSize: 12, color: 'var(--text3)' }}>Try changing keywords or clearing the active filters</p></div>
+              <div className="empty-state" style={{ padding: 30 }}><div className="icon"><Icon name="search" size={36} /></div><h3>No items match your search</h3><p style={{ fontSize: 12, color: 'var(--text3)' }}>Try changing keywords or clearing the active filters</p></div>
             ) : (
               <table>
                 <thead>
@@ -416,35 +397,35 @@ export default function Dashboard() {
 
       {/* ── QUICK ACTIONS HUB ── */}
       <div className="card" style={{ marginBottom: 24, padding: '20px 24px' }}>
-        <h3 className="heading" style={{ fontSize: 16, marginBottom: 14, fontFamily: 'Syne, sans-serif' }}>⚡ Quick Action Hub</h3>
+        <h3 className="heading" style={{ fontSize: 16, marginBottom: 14, fontFamily: 'Syne, sans-serif' }}><Icon name="bolt" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Quick Action Hub</h3>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
           <button 
             className="btn btn-primary" 
             onClick={() => window.location.href = '/inventory?action=add'}
             style={{ padding: '10px 18px', fontSize: 13, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
           >
-            ➕ Add New Item
+            <Icon name="plus" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Add New Item
           </button>
           <button 
             className="btn btn-secondary" 
             onClick={() => window.location.href = '/inventory'}
             style={{ padding: '10px 18px', fontSize: 13, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', background: 'rgba(94, 106, 210, 0.12)', borderColor: 'var(--accent)', color: 'var(--accent-hover)' }}
           >
-            🚚 Distribute Material
+            <Icon name="truck" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Distribute Material
           </button>
           <button 
             className="btn btn-secondary" 
             onClick={() => window.location.href = '/users'}
             style={{ padding: '10px 18px', fontSize: 13, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
           >
-            👥 Manage Users
+            <Icon name="users" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Manage Users
           </button>
           <button 
             className="btn btn-secondary" 
             onClick={() => window.location.href = '/distributions'}
             style={{ padding: '10px 18px', fontSize: 13, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
           >
-            📊 View Reports
+            <Icon name="chart" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />View Reports
           </button>
         </div>
       </div>
@@ -454,61 +435,16 @@ export default function Dashboard() {
       {/* Main Grid Content Area (Expanded Full Width) */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 24, width: '100%', boxSizing: 'border-box' }}>
 
-        {/* ── MESS MANAGEMENT SNAPSHOT ── */}
-        {messItems.length > 0 && (
-          <div className="card" style={{ marginBottom: 4, animation: 'fadeIn 0.4s ease' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <div style={{ width: 42, height: 42, borderRadius: '50%', background: 'rgba(249,115,22,0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22 }}>🍽️</div>
-                <div>
-                  <h3 className="heading" style={{ fontSize: 15, margin: 0 }}>Mess Management Snapshot</h3>
-                  <p style={{ fontSize: 11, color: 'var(--text3)', margin: '2px 0 0' }}>{messItems.length} items tracked · Stock value: {fmt(messStockValue)}</p>
-                </div>
-              </div>
-              <a href="/mess" style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 600, textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 4 }}>
-                View Full Mess Panel →
-              </a>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, marginBottom: 16 }}>
-              <div style={{ padding: '14px 16px', borderRadius: 10, background: messLowStock > 0 ? 'rgba(245,158,11,0.08)' : 'var(--surface2)', border: '1px solid var(--border)' }}>
-                <div style={{ fontSize: 10, color: 'var(--text3)', textTransform: 'uppercase', fontWeight: 600, letterSpacing: '0.5px' }}>Low Stock</div>
-                <div style={{ fontSize: 22, fontWeight: 800, color: messLowStock > 0 ? '#f59e0b' : 'var(--success)', fontFamily: 'Syne, sans-serif', marginTop: 2 }}>{messLowStock}</div>
-              </div>
-              <div style={{ padding: '14px 16px', borderRadius: 10, background: 'var(--surface2)', border: '1px solid var(--border)' }}>
-                <div style={{ fontSize: 10, color: 'var(--text3)', textTransform: 'uppercase', fontWeight: 600, letterSpacing: '0.5px' }}>Out of Stock</div>
-                <div style={{ fontSize: 22, fontWeight: 800, color: messOutOfStock > 0 ? '#ef4444' : 'var(--success)', fontFamily: 'Syne, sans-serif', marginTop: 2 }}>{messOutOfStock}</div>
-              </div>
-              <div style={{ padding: '14px 16px', borderRadius: 10, background: 'var(--surface2)', border: '1px solid var(--border)' }}>
-                <div style={{ fontSize: 10, color: 'var(--text3)', textTransform: 'uppercase', fontWeight: 600, letterSpacing: '0.5px' }}>Stock Value</div>
-                <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--accent)', fontFamily: 'Syne, sans-serif', marginTop: 2 }}>{fmt(messStockValue)}</div>
-              </div>
-            </div>
-            {todayMenu && (
-              <div style={{ padding: '14px 18px', borderRadius: 10, background: 'linear-gradient(135deg, var(--accent-subtle), transparent)', border: '1px solid var(--border)' }}>
-                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)', textTransform: 'uppercase', letterSpacing: '0.8px', marginBottom: 8 }}>📅 Today's Menu — {todayDay}</div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8 }}>
-                  {['breakfast', 'lunch', 'snacks', 'dinner'].map(m => (
-                    <div key={m} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-                      <span>{m === 'breakfast' ? '🌅' : m === 'lunch' ? '☀️' : m === 'snacks' ? '🍪' : '🌙'}</span>
-                      <span style={{ color: 'var(--text)', fontWeight: 500 }}>{todayMenu.meals?.[m]?.name || <span style={{ color: 'var(--text3)', fontStyle: 'italic' }}>Not set</span>}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
         {/* ── PURCHASE AMOUNT SECTION ── */}
         <div className="card" style={{ marginBottom: 4 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20, flexWrap: 'wrap', gap: 12 }}>
             <div>
-              <h3 className="heading" style={{ fontSize: 16 }}>💰 Purchase Amount Analysis</h3>
+              <h3 className="heading" style={{ fontSize: 16 }}><Icon name="wallet" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Purchase Amount Analysis</h3>
               <p style={{ fontSize: 12, color: 'var(--text2)', marginTop: 3 }}>Total spend breakdown by category and individual items</p>
             </div>
             {/* Tab switcher */}
             <div style={{ display: 'flex', background: 'var(--surface2)', borderRadius: 10, padding: 3, gap: 3, overflowX: 'auto' }}>
-              {[['overview','📊 By Category'],['items','📦 By Item'],['trend','📈 Monthly Trend'],['department','🏢 By Department']].map(([k, l]) => (
+              {[['overview','By Category'],['items','By Item'],['trend','Monthly Trend'],['department','By Department']].map(([k, l]) => (
                 <button
                   key={k}
                   onClick={() => setActiveTab(k)}
@@ -564,7 +500,7 @@ export default function Dashboard() {
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
                   <div>
                     <span style={{ fontSize: 13, fontWeight: 700, letterSpacing: '0.4px', color: 'var(--text)', textTransform: 'uppercase' }}>
-                      🏷️ ALL SEGMENTS — PURCHASE AMOUNT SUMMARY
+                      <Icon name="tag" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />ALL SEGMENTS — PURCHASE AMOUNT SUMMARY
                     </span>
                     <span style={{ fontSize: 11, color: 'var(--text3)', marginLeft: 8 }}>
                       ({processedSegments.length} categories · Click any card for instant drilldown overlay)
@@ -859,8 +795,6 @@ export default function Dashboard() {
 
 
 
-        {/* AI anomalies alerts */}
-        <SmartAlerts />
 
       </div> {/* Close Main Grid Content Area */}
 
@@ -869,7 +803,7 @@ export default function Dashboard() {
 
       {stats.outOfStockItems > 0 && (
         <div className="alert alert-error" style={{ marginTop: 20 }}>
-          🚨 <strong>{stats.outOfStockItems} item(s) are out of stock.</strong> Please restock soon.
+          <Icon name="alert" size={16} /><strong>{stats.outOfStockItems} item(s) are out of stock.</strong> Please restock soon.
         </div>
       )}
 
@@ -900,7 +834,7 @@ export default function Dashboard() {
             <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--surface2)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 <div style={{ width: 40, height: 40, borderRadius: 10, background: 'var(--accent-glow)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20 }}>
-                  🔍
+                  <Icon name="search" size={16} />
                 </div>
                 <div>
                   <h3 className="heading" style={{ fontSize: 17, margin: 0 }}>
@@ -916,7 +850,7 @@ export default function Dashboard() {
                 onClick={() => setSelectedCategory(null)}
                 style={{ borderRadius: '50%', width: 34, height: 34, padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14 }}
               >
-                ✕
+                <Icon name="x" size={16} />
               </button>
             </div>
 
@@ -931,7 +865,8 @@ export default function Dashboard() {
 
                 segItems.forEach(it => {
                   const k = it.itemName;
-                  if (!itemMap[k]) itemMap[k] = { itemName: k, totalCost: 0, qty: 0, distributed: 0, unitPrice: it.unitPrice || 0, uom: it.uom };
+                  if (!itemMap[k]) itemMap[k] = { itemName: k, ids: [], totalCost: 0, qty: 0, distributed: 0, unitPrice: it.unitPrice || 0, uom: it.uom };
+                  itemMap[k].ids.push(it._id);
                   itemMap[k].totalCost += it.totalCost || 0;
                   itemMap[k].qty       += it.quantityPurchased || 0;
                   itemMap[k].distributed += it.quantityDistributed || 0;
@@ -999,8 +934,9 @@ export default function Dashboard() {
                               {drillData.map((it, i) => (
                                 <tr key={i}>
                                   <td style={{ color: 'var(--text3)', fontSize: 11 }}>{i + 1}</td>
-                                  <td style={{ fontWeight: 600, fontSize: 12 }} title={it.itemName}>
-                                    {it.itemName.length > 22 ? it.itemName.slice(0, 20) + '…' : it.itemName}
+                                  <td style={{ fontWeight: 600, fontSize: 12, whiteSpace: 'normal', minWidth: 140 }}>
+                                    {/* one purchase opens its details; several purchases of the same name open the register searched for it */}
+                                    <Link className="alert-item-link" to={it.ids.length === 1 ? `/inventory?item=${encodeURIComponent(it.ids[0])}` : `/inventory?q=${encodeURIComponent(it.itemName)}`}>{it.itemName}</Link>
                                   </td>
                                   <td style={{ fontSize: 12 }}>{it.qty.toLocaleString()}</td>
                                   <td style={{ color: '#a855f7', fontSize: 12 }}>{it.distributed.toLocaleString()}</td>
@@ -1054,7 +990,7 @@ export default function Dashboard() {
             <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--surface2)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 <div style={{ width: 40, height: 40, borderRadius: 10, background: 'rgba(249, 115, 22, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20 }}>
-                  🏢
+                  <Icon name="building" size={16} />
                 </div>
                 <div>
                   <h3 className="heading" style={{ fontSize: 17, margin: 0 }}>
@@ -1072,7 +1008,7 @@ export default function Dashboard() {
                     onClick={() => exportDepartmentReport(stats.departmentBreakdown.find(d => d.department === selectedDepartment))}
                     style={{ display: 'flex', alignItems: 'center', gap: 6 }}
                   >
-                    📄 Download PDF
+                    <Icon name="file" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Download PDF
                   </button>
                 )}
                 <button 
@@ -1080,7 +1016,7 @@ export default function Dashboard() {
                   onClick={() => setSelectedDepartment(null)}
                   style={{ borderRadius: '50%', width: 34, height: 34, padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14 }}
                 >
-                  ✕
+                  <Icon name="x" size={16} />
                 </button>
               </div>
             </div>
