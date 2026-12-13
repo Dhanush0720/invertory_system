@@ -248,6 +248,10 @@ body:not(.light) .auth-go:not(.wa) { color: #1A0D05; }
 .auth-alt { height: 48px; border-radius: 12px; border: 1px solid var(--border2); background: var(--surface); display: flex; align-items: center; justify-content: center; gap: 10px;
   font: 600 14px var(--font-body); color: var(--text); cursor: pointer; }
 .auth-alt:hover { background: var(--surface2); }
+.auth-alt.auth-install { height: 56px; border: 2px solid var(--accent); color: var(--accent); font-size: 17px; font-weight: 700; }
+.install-steps { list-style: none; margin: 0; padding: 4px 0 12px; display: grid; gap: 12px; font-size: 16px; line-height: 1.45; color: var(--text); }
+.install-steps li { display: flex; align-items: center; gap: 10px; }
+.install-steps li > span { flex: 0 0 48px; height: 48px; display: grid; place-items: center; border-radius: 12px; background: var(--accent-subtle); color: var(--accent); }
 .auth-link { background: none; border: 0; padding: 4px 0; color: var(--accent); font: 600 13px var(--font-body); cursor: pointer; }
 .auth-link.muted { color: var(--text3); font-weight: 500; }
 .auth-link:disabled { color: var(--text3); cursor: default; }

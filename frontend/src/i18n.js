@@ -45,6 +45,9 @@ const dict = {
     'req.title': 'Order for tomorrow', 'req.sub': 'Tap the food or speak. The manager checks it, then it goes to the shop.', 'req.same': 'Same as last time', 'req.sent': 'Sent to the manager', 'req.send': 'Send', 'req.yours': 'Lists already sent',
     'req.hint': 'Say what is needed tomorrow. Example: "milk fifty litres, curd twenty kilos"', 'req.fromStaff': 'Lists from your staff', 'req.for': 'For', 'req.chooseShop': 'Choose the shop', 'req.noPhone': 'This shop has no WhatsApp number. Add it in Master Data > Vendors.',
     'req.manual': 'Send from my own WhatsApp', 'req.markSent': 'I sent it', 'req.empty': 'No items in the stock list for this group',
+    'install.btn': 'Install app', 'install.and1': 'Tap the ⋮ menu at the top right of Chrome', 'install.and2': 'Tap "Add to Home screen", then "Install"', 'install.and3': 'Open Nirvahana from your home screen',
+    'install.ios1': 'Tap the Share button in Safari', 'install.ios2': 'Tap "Add to Home Screen"', 'install.ios3': 'Open Nirvahana from your home screen',
+    'net.off': 'No internet. Numbers on this page are not loaded, so do not use them until it is back.', 'net.offKitchen': 'No internet. Voice entries are kept on this phone and sent later.',
     'cat.ALL': 'All', 'cat.DAIRY': 'Dairy', 'cat.VEGETABLE': 'Vegetables', 'cat.GROCERY': 'Grocery', 'cat.FRUIT': 'Fruit', 'cat.MEAT': 'Meat', 'cat.SPICE': 'Spices', 'cat.OTHER': 'Other',
     'lang.switch': 'తెలుగు'
   },
@@ -90,6 +93,9 @@ const dict = {
     'req.title': 'రేపటి ఆర్డర్', 'req.sub': 'సరుకు బొమ్మను నొక్కండి లేదా చెప్పండి. మేనేజర్ చూసి షాపుకు పంపుతారు.', 'req.same': 'గతసారి లాగే', 'req.sent': 'మేనేజర్‌కు పంపబడింది', 'req.send': 'పంపు', 'req.yours': 'ఇప్పటికే పంపిన జాబితాలు',
     'req.hint': 'రేపటికి ఏమి కావాలో చెప్పండి. ఉదా: "పాలు యాభై లీటర్లు, పెరుగు ఇరవై కిలోలు"', 'req.fromStaff': 'మీ సిబ్బంది పంపిన జాబితాలు', 'req.for': 'ఎప్పటికి', 'req.chooseShop': 'షాపును ఎంచుకోండి', 'req.noPhone': 'ఈ షాపుకు WhatsApp నంబర్ లేదు. మాస్టర్ డేటా > Vendors లో చేర్చండి.',
     'req.manual': 'నా WhatsApp నుండి పంపు', 'req.markSent': 'నేను పంపాను', 'req.empty': 'ఈ విభాగంలో సరుకులు లేవు',
+    'install.btn': 'యాప్ ఇన్‌స్టాల్ చేయండి', 'install.and1': 'Chrome పైన కుడివైపు ఉన్న ⋮ నొక్కండి', 'install.and2': '"Add to Home screen" నొక్కి, తర్వాత "Install" నొక్కండి', 'install.and3': 'హోమ్ స్క్రీన్ నుండి Nirvahana తెరవండి',
+    'install.ios1': 'Safari లో Share బటన్ నొక్కండి', 'install.ios2': '"Add to Home Screen" నొక్కండి', 'install.ios3': 'హోమ్ స్క్రీన్ నుండి Nirvahana తెరవండి',
+    'net.off': 'ఇంటర్నెట్ లేదు. ఈ పేజీలోని సంఖ్యలు లోడ్ కాలేదు. ఇంటర్నెట్ వచ్చే వరకు వాటిని వాడకండి.', 'net.offKitchen': 'ఇంటర్నెట్ లేదు. మీరు చెప్పినవి ఫోన్‌లో ఉంటాయి, తర్వాత వెళ్తాయి.',
     'cat.ALL': 'అన్నీ', 'cat.DAIRY': 'పాల పదార్థాలు', 'cat.VEGETABLE': 'కూరగాయలు', 'cat.GROCERY': 'కిరాణా', 'cat.FRUIT': 'పండ్లు', 'cat.MEAT': 'మాంసం', 'cat.SPICE': 'మసాలాలు', 'cat.OTHER': 'ఇతరం',
     'lang.switch': 'English'
   }

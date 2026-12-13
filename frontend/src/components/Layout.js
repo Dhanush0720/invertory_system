@@ -8,6 +8,8 @@ import { useLang } from '../i18n';
 import { opsAPI, alertsAPI } from '../api';
 import { isInventoryAlert } from '../utils/alerts';
 import { startQueueSync } from '../utils/offlineQueue';
+import InstallButton from './InstallButton';
+import { useOnline } from '../hooks/useOnline';
 
 const OPS = ['admin', 'staff', 'mess', 'viewer'];
 // area: which side of the Inventory | Mess switch a screen belongs to; 'both' = shown on either side (admin).
@@ -50,7 +52,7 @@ export default function Layout() {
   // The redesign is light-first: everyone starts on light once (key 'theme2'), then their own choice sticks.
   const [theme, setTheme] = useState(localStorage.getItem('theme2') || 'light');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(localStorage.getItem('sidebarCollapsed') === 'true');
-  const [deferredPrompt, setDeferredPrompt] = useState(null);
+  const online = useOnline();
   const [cmdOpen, setCmdOpen] = useState(false);
   const [unread, setUnread] = useState(0);
   const [alertCount, setAlertCount] = useState(0);
@@ -69,11 +71,6 @@ export default function Layout() {
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
   }, []);
-  useEffect(() => {
-    const h = (e) => { e.preventDefault(); setDeferredPrompt(e); };
-    window.addEventListener('beforeinstallprompt', h);
-    return () => window.removeEventListener('beforeinstallprompt', h);
-  }, []);
   useEffect(() => { document.body.className = theme; localStorage.setItem('theme2', theme); }, [theme]);
   useEffect(() => {
     const h = () => setTheme((v) => (v === 'dark' ? 'light' : 'dark'));
@@ -87,7 +84,11 @@ export default function Layout() {
     return () => window.removeEventListener('nirvahana:ask-ready', h);
   }, []);
   useEffect(() => { localStorage.setItem('sidebarCollapsed', sidebarCollapsed); }, [sidebarCollapsed]);
+  // Opened from the home screen without internet: go back to the screen used last, not to a Today page that cannot load.
+  const [resume] = useState(() => (navigator.onLine === false && location.pathname === '/' ? localStorage.getItem('lastScreen') : null));
+  useEffect(() => { if (resume && resume !== '/' && allowed.includes(resume)) navigate(resume, { replace: true }); }, []); // once, at start
   useEffect(() => {
+    if (location.pathname !== '/' || navigator.onLine !== false) localStorage.setItem('lastScreen', location.pathname);
     setMobileMenuOpen(false);
     const s = sideOf(location.pathname);
     if (s) { localStorage.setItem(`lastPath.${s}`, location.pathname); localStorage.setItem('area', s); setLastSide(s); }
@@ -127,7 +128,6 @@ export default function Layout() {
   const isMobile = window.innerWidth <= 768;
   const collapsed = sidebarCollapsed && !isMobile;
   const handleLogout = () => { logout(); navigate('/login'); };
-  const handleInstall = async () => { if (!deferredPrompt) return; deferredPrompt.prompt(); await deferredPrompt.userChoice; setDeferredPrompt(null); };
   const handleResetDemo = () => {
     if (window.confirm('Reset all demo data in localStorage back to default values?')) {
       ['items', 'distributions', 'alerts', 'audit', 'vendors', 'departments', 'particulars', 'mess_items', 'mess_logs', 'mess_menu', 'orders'].forEach((k) => localStorage.removeItem(`demo_${k}`));
@@ -184,7 +184,7 @@ export default function Layout() {
 
         <div className="sidebar-footer">
           {isDemoActive && !collapsed && <button className="ui-btn ui-btn-sm" style={{ width: '100%', marginBottom: 8 }} onClick={handleResetDemo}>Reset demo data</button>}
-          {deferredPrompt && !collapsed && <button className="ui-btn ui-btn-sm ui-btn-primary" style={{ width: '100%', marginBottom: 8 }} onClick={handleInstall}>Install app</button>}
+          {!collapsed && <InstallButton className="ui-btn ui-btn-primary" style={{ width: '100%', marginBottom: 8 }} />}
           <div className="sidebar-tools" style={{ gap: 8, marginBottom: 10, justifyContent: 'space-between', alignItems: 'center' }}>
             <button className="lang-btn" onClick={() => setLang(lang === 'en' ? 'te' : 'en')} aria-label="Switch language">{t('lang.switch')}</button>
             <button className="icon-btn" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="Toggle theme" title="Toggle theme"><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={17} /></button>
@@ -229,6 +229,7 @@ export default function Layout() {
           })()}
         </header>
         {isDemoActive && <div className="ui-banner warn" style={{ margin: '12px 16px 0' }}><Icon name="alert" size={16} /><div>Demo mode: data is stored in this browser only. Sign in to use the live system.</div></div>}
+        {!online && <div className="ui-banner warn" role="status" style={{ margin: '12px 16px 0' }}><Icon name="wifi" size={18} /><div>{t(role === 'mess_staff' || ['/quick-entry', '/order-request'].includes(location.pathname) ? 'net.offKitchen' : 'net.off')}</div></div>}
         <Outlet />
       </main>
 

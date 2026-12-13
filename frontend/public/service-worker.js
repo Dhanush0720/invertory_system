@@ -1,92 +1,99 @@
 /* eslint-disable no-restricted-globals */
-const CACHE_NAME = 'estate-manager-cache-v1';
-const STATIC_ASSETS = [
-  '/',
-  '/index.html',
-  '/assets/logo/7042.png',
-  '/manifest.json',
-  '/favicon.ico'
-];
+// Lets the app open without internet. All its screens are kept on the phone after the first visit.
+// With internet the newest version is always used; the saved copy is only a fallback.
+const CACHE = 'nirvahana-app-v2';
+const FONTS = 'nirvahana-fonts-v1';
+const SHELL = '/index.html';
+const MANIFEST = '/asset-manifest.json';
+const EXTRAS = ['/manifest.json', '/assets/logo/7042.png', '/icons/icon-192.png', '/icons/favicon-48.png'];
+const NAV_WAIT = 5000; // on very slow internet, open the saved copy instead of a blank screen
 
-// Install Event - Pre-cache App Shell
+const isHtml = (res) => (res.headers.get('content-type') || '').includes('text/html');
+const fresh = (url) => fetch(url, { cache: 'no-cache' });
+
+// Save every file of the live version, then switch the saved page over to it. The page is stored last,
+// so a download that stops half way leaves the previous complete copy in use.
+let syncing = null;
+function sync() {
+  if (!syncing) syncing = doSync().finally(() => { syncing = null; });
+  return syncing;
+}
+async function doSync() {
+  const cache = await caches.open(CACHE);
+  const [manifestRes, shellRes] = await Promise.all([fresh(MANIFEST), fresh('/')]);
+  if (!manifestRes.ok || isHtml(manifestRes) || !shellRes.ok) throw new Error('app files not available');
+  const text = await manifestRes.text();
+  const shell = await shellRes.text();
+  const files = Object.values(JSON.parse(text).files).filter((f) => /\/static\/.+\.(js|css|png|svg|jpg|woff2?)$/.test(f));
+  const old = await cache.match(MANIFEST);
+  if (old && (await old.text()) === text) return;
+  if (!files.some((f) => /\/main\.[^/]+\.js$/.test(f) && shell.includes(f))) throw new Error('a new version is being published');
+
+  await Promise.all(files.map(async (f) => {
+    if (await cache.match(f)) return; // the name changes whenever the content does
+    const res = await fetch(f);
+    if (!res.ok || isHtml(res)) throw new Error(`missing ${f}`);
+    await cache.put(f, res);
+  }));
+  await Promise.all(EXTRAS.map((f) => fresh(f).then((r) => (r.ok && !isHtml(r) ? cache.put(f, r) : null)).catch(() => null)));
+  await cache.put(SHELL, new Response(shell, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
+  await cache.put(MANIFEST, new Response(text, { headers: { 'Content-Type': 'application/json' } }));
+  const keep = new Set(files);
+  for (const req of await cache.keys()) {
+    const { pathname } = new URL(req.url);
+    if (pathname.startsWith('/static/') && !keep.has(pathname)) await cache.delete(req);
+  }
+}
+
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      console.log('[ServiceWorker] Pre-caching app shell');
-      return cache.addAll(STATIC_ASSETS);
-    }).catch(err => {
-      console.error('[ServiceWorker] Pre-cache failed', err);
-    })
-  );
   self.skipWaiting();
+  event.waitUntil(sync().catch((e) => console.warn('[app] offline copy not ready yet:', e.message)));
 });
 
-// Activate Event - Clean up old caches
 self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames.map((cache) => {
-          if (cache !== CACHE_NAME) {
-            console.log('[ServiceWorker] Removing old cache', cache);
-            return caches.delete(cache);
-          }
-          return null;
-        }).filter(Boolean)
-      );
-    })
-  );
-  self.clients.claim();
+  event.waitUntil((async () => {
+    for (const k of await caches.keys()) if (k !== CACHE && k !== FONTS) await caches.delete(k);
+    await self.clients.claim();
+  })());
 });
 
-// Fetch Event - Serve cached assets when offline, network first for others
+async function openPage(request) {
+  const saved = await (await caches.open(CACHE)).match(SHELL);
+  const network = fetch(request);
+  if (!saved) return network;
+  network.catch(() => {}); // the saved copy may already have been used
+  const wait = new Promise((resolve) => { setTimeout(() => resolve(null), NAV_WAIT); });
+  try {
+    const res = await Promise.race([network, wait]);
+    return res && res.status < 500 ? res : saved;
+  } catch { return saved; }
+}
+
+async function appFile(request) {
+  const cache = await caches.open(CACHE);
+  return (await cache.match(request)) || fetch(request);
+}
+
+async function font(request) {
+  const cache = await caches.open(FONTS);
+  const hit = await cache.match(request);
+  if (hit) return hit;
+  const res = await fetch(request);
+  if (res.ok || res.type === 'opaque') cache.put(request, res.clone());
+  return res;
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
+  if (request.method !== 'GET') return;
   const url = new URL(request.url);
-
-  // Skip non-GET requests and backend API requests
-  if (request.method !== 'GET' || url.pathname.startsWith('/api/')) {
+  if (/^fonts\.(googleapis|gstatic)\.com$/.test(url.hostname)) { event.respondWith(font(request)); return; }
+  // College data (the API) is never stored here: only the app's own screens are.
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+  if (request.mode === 'navigate') {
+    event.respondWith(openPage(request));
+    event.waitUntil(sync().catch(() => {}));
     return;
   }
-
-  // Stale-While-Revalidate caching strategy for frontend assets
-  event.respondWith(
-    caches.match(request).then((cachedResponse) => {
-      if (cachedResponse) {
-        // Fetch fresh copy in the background to update the cache
-        fetch(request)
-          .then((networkResponse) => {
-            if (networkResponse.status === 200) {
-              caches.open(CACHE_NAME).then((cache) => {
-                cache.put(request, networkResponse);
-              });
-            }
-          })
-          .catch(() => {
-            // Ignore background fetch errors (e.g. offline)
-          });
-        return cachedResponse;
-      }
-
-      // If not in cache, fetch from network
-      return fetch(request).then((networkResponse) => {
-        if (!networkResponse || networkResponse.status !== 200 || networkResponse.type !== 'basic') {
-          return networkResponse;
-        }
-
-        const responseToCache = networkResponse.clone();
-        caches.open(CACHE_NAME).then((cache) => {
-          cache.put(request, responseToCache);
-        });
-
-        return networkResponse;
-      }).catch(() => {
-        // If network fails and request is for index/document, return cached shell
-        if (request.mode === 'navigate') {
-          return caches.match('/index.html');
-        }
-        return null;
-      });
-    })
-  );
+  if (url.pathname.startsWith('/static/') || EXTRAS.includes(url.pathname)) event.respondWith(appFile(request));
 });

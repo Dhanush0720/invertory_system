@@ -5,6 +5,8 @@ import { authAPI } from '../api';
 import { COLLEGE_NAME, COLLEGE_SUB, LOGO_PATH } from '../config/logo';
 import { useLang } from '../i18n';
 import { Icon } from '../components/ui';
+import InstallButton from '../components/InstallButton';
+import { useCanInstall } from '../utils/install';
 
 /*
   Sign in · sliding panel.
@@ -79,6 +81,7 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
 
   const { login, loginDemo } = useAuth();
+  const canInstall = useCanInstall();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -230,9 +233,11 @@ export default function LoginPage() {
                     </div>
                     <button type="submit" className="auth-go" disabled={loading}>{loading ? T.signingIn : <>{T.signIn}<Icon name="arrowR" size={18} /></>}</button>
                   </form>
-                  <div className="auth-or">or</div>
-                  <button type="button" className="auth-alt" onClick={handleDemoLogin}><Icon name="sparkle" size={18} />{T.demo}</button>
-                  <div className="auth-foot">{T.newHere}<button type="button" className="auth-link" onClick={() => { clearMsgs(); setSigninMode('register'); }}>{T.requestAccess}</button></div>
+                  {/* Where the app can be installed, that is the big button and the demo becomes a link below */}
+                  {canInstall
+                    ? <InstallButton className="auth-alt auth-install" size={22} />
+                    : <><div className="auth-or">or</div><button type="button" className="auth-alt" onClick={handleDemoLogin}><Icon name="sparkle" size={18} />{T.demo}</button></>}
+                  <div className="auth-foot">{T.newHere}<button type="button" className="auth-link" onClick={() => { clearMsgs(); setSigninMode('register'); }}>{T.requestAccess}</button>{canInstall && <><span aria-hidden>·</span><button type="button" className="auth-link" onClick={handleDemoLogin}>{T.demo}</button></>}</div>
                 </>
               ) : (
                 <>
