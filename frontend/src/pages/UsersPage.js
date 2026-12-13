@@ -76,7 +76,7 @@ export default function UsersPage() {
       {success && <div className="alert alert-success"><Icon name="check" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />{success}</div>}
 
       {/* Role legend */}
-      <div style={{ display: 'flex', gap: 16, marginBottom: 24, flexWrap: 'wrap' }}>
+      <div className="role-legend" style={{ display: 'flex', gap: 16, marginBottom: 24, flexWrap: 'wrap' }}>
         {Object.entries(ROLE_LABELS).map(([role, label]) => (
           <div key={role} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 14px', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8 }}>
             <span style={{ width: 10, height: 10, borderRadius: '50%', background: ROLE_COLORS[role], display: 'inline-block' }} />
@@ -88,7 +88,7 @@ export default function UsersPage() {
         ))}
       </div>
 
-      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+      <div className="card users-card" style={{ padding: 0, overflow: 'hidden' }}>
         <div className="table-wrap">
           {loading ? (
             <div className="loading-center"><div className="spinner" /></div>
