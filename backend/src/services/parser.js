@@ -123,11 +123,11 @@ async function transcribeAudio(buffer, mime) {
  * no Gemini key is set (callers then fall back to the local parser).
  * The model output is untrusted: ids must exist in `items`, quantities are bounded, units are re-checked.
  */
-async function parseUsageWithStock({ text, audio, mime }, items) {
+async function parseUsageWithStock({ text, audio, mime, forOrder = false }, items) {
   if (!process.env.GEMINI_API_KEY || !items.length) return null;
   const ids = new Map(items.map((it, i) => [`i${i + 1}`, it]));
   const list = [...ids].map(([id, it]) => `${id} | ${it.name} | ${it.nameTelugu || '-'} | ${(it.aliases || []).join(', ') || '-'} | ${it.uom}`).join('\n');
-  const prompt = `You help illiterate kitchen staff in a college hostel in Andhra Pradesh / Telangana log what they used.
+  const prompt = `You help illiterate kitchen staff in a college hostel in Andhra Pradesh / Telangana ${forOrder ? 'say what must be BOUGHT from the shop for tomorrow ("రేపటికి పాలు యాభై లీటర్లు కావాలి" = 50 litres of milk needed)' : 'log what they used'}.
 ${audio ? 'The audio is a voice note, usually in Telugu (village or Hyderabad dialect), sometimes mixed with English or Hindi words.' : `The message is: ${JSON.stringify(String(text).slice(0, 1000))}`}
 Staff say quantities in Telugu words: e.g. "నలభై కిలోలు" = 40 kg, "అర కిలో"/"అరకిలో" = 0.5 kg, "పావు కిలో" = 0.25 kg, "రెండున్నర" = 2.5, "కిలోన్నర" = 1.5 kg, "వంద గ్రాములు" = 100 g.
 Local names: బియ్యం = rice, నూనె = oil, ఉప్పు = salt, కందిపప్పు = toor dal, పెసరపప్పు = moong dal, ఉల్లిపాయలు/ఉల్లి = onion, టమాటా = tomato, బంగాళదుంప/ఆలు = potato, పాలు = milk, పెరుగు = curd, చక్కెర/పంచదార = sugar, కారం = chilli powder, పసుపు = turmeric, గుడ్లు = eggs, చింతపండు = tamarind, అల్లం = ginger, వెల్లుల్లి = garlic, మిర్చి/పచ్చిమిర్చి = green chilli, కొత్తిమీర = coriander, కరివేపాకు = curry leaves.
@@ -137,7 +137,7 @@ ${list}
 
 Return ONLY JSON:
 {"transcript":"what was said, written in Telugu script exactly as heard","mealType":"BREAKFAST|LUNCH|SNACKS|DINNER|null","entries":[{"id":"i3","qty":40,"unit":"kg|g|l|ml|pack|bag|nos|"}],"unclear":["words for things said that are NOT in the stock list, or where the amount was not clear"]}
-Rules: use ONLY ids from the stock list. Never guess an amount: if no amount was said for an item, put it in "unclear". Leave unit "" if none was said. Ignore anything that is not kitchen usage.`;
+Rules: use ONLY ids from the stock list. Never guess an amount: if no amount was said for an item, put it in "unclear". Leave unit "" if none was said. Ignore anything that is not ${forOrder ? 'an item to buy' : 'kitchen usage'}.`;
   try {
     const { GoogleGenerativeAI } = require('@google/generative-ai');
     const model = new GoogleGenerativeAI(process.env.GEMINI_API_KEY).getGenerativeModel({ model: cfg.geminiModel, generationConfig: { responseMimeType: 'application/json', temperature: 0 } });

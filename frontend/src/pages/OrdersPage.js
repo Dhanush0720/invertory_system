@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ordersAPI } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../i18n';
+import OrderRequests from '../components/OrderRequests';
 import { Icon, Chip, Card, Segmented, EmptyState, SkeletonRows, Modal, useToast, errMsg, fmtQty, timeAgo } from '../components/ui';
 
 const FLOW = ['pending_approval', 'sent', 'confirmed', 'received'];
@@ -58,6 +59,7 @@ export default function OrdersPage() {
   return (
     <div className="page">
       <div className="page-header"><h1 className="page-title">{t('orders.title')}</h1><p className="page-subtitle">{t('orders.sub')}</p></div>
+      {canManage && <OrderRequests orders={orders} onDone={load} />}
       <div style={{ marginBottom: 16, display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
         <Segmented value={tab} onChange={setTab} options={[
           ...(canManage ? [{ value: 'suggested', label: t('orders.tab.suggested'), icon: 'bolt' }] : []),
@@ -100,7 +102,7 @@ export default function OrdersPage() {
               <thead><tr><th>Order</th><th>Items</th><th>{t('common.status')}</th><th>{t('common.actions')}</th></tr></thead>
               <tbody>{orders.map((o) => (
                 <tr key={o._id}>
-                  <td><strong>{o.code}</strong><div className="ui-row-sub">{o.vendor?.name || '—'} · {timeAgo(o.createdAt)}</div></td>
+                  <td><strong>{o.code}</strong><div className="ui-row-sub">{o.vendor?.name || '—'} · {timeAgo(o.createdAt)}{o.neededFor ? ` · ${t('req.for')} ${o.neededFor.split('-').reverse().join('-')}` : ''}</div></td>
                   <td style={{ maxWidth: 320 }}>{o.lines.slice(0, 3).map((l) => `${l.name} ${fmtQty(l.qty)}${l.uom}`).join(', ')}{o.lines.length > 3 && ` +${o.lines.length - 3}`}</td>
                   <td><div style={{ display: 'grid', gap: 6 }}><Chip tone={TONE[o.status]}>{t(`orders.status.${o.status}`)}</Chip><Pipeline status={o.status} /></div></td>
                   <td><div className="ui-actions">

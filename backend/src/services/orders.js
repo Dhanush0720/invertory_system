@@ -5,8 +5,8 @@ const MessPurchase = require('../models/MessPurchase');
 const Vendor = require('../models/Vendor');
 const HttpError = require('./httpError');
 const cfg = require('../config');
-const { sendText } = require('./whatsapp');
-const { todayStr } = require('./time');
+const { sendText, notifyManager } = require('./whatsapp');
+const { todayStr, addDays, dayName } = require('./time');
 const { buildForecast } = require('./forecast');
 
 async function nextCode() {
@@ -15,23 +15,82 @@ async function nextCode() {
   return `ORD-${day}-${n + 1}`;
 }
 
-async function createOrder({ vendorId, lines, note, userId }) {
-  if (!mongoose.isValidObjectId(vendorId)) throw new HttpError(400, 'Choose a supplier');
+async function cleanOrderLines(lines) {
   if (!Array.isArray(lines) || !lines.length) throw new HttpError(400, 'Add at least one item');
-  const items = await MessItem.find({ _id: { $in: lines.map((l) => l.item).filter((x) => mongoose.isValidObjectId(x)) } });
+  if (lines.length > 60) throw new HttpError(400, 'Too many items in one order');
+  const items = await MessItem.find({ _id: { $in: lines.map((l) => l?.item).filter((x) => mongoose.isValidObjectId(x)) } });
   const byId = new Map(items.map((i) => [String(i._id), i]));
-  const clean = lines.map((l) => {
-    const it = byId.get(String(l.item));
+  return lines.map((l) => {
+    const it = byId.get(String(l?.item));
     const qty = Number(l.qty);
     if (!it) throw new HttpError(400, 'Unknown item in order');
     if (!Number.isFinite(qty) || qty <= 0) throw new HttpError(400, `Quantity for ${it.name} must be greater than 0`);
-    return { item: it._id, name: it.name, qty, uom: it.uom, unitPrice: Number(l.unitPrice) >= 0 ? Number(l.unitPrice) : it.costPerUnit || 0 };
+    return { item: it._id, name: it.name, qty, uom: it.uom, unitPrice: Number(l.unitPrice) >= 0 ? Number(l.unitPrice) : it.costPerUnit || 0, vendorId: it.vendor };
   });
+}
+const withoutVendor = (lines) => lines.map(({ vendorId, ...l }) => l);
+
+async function insertOrder(doc) {
   for (let attempt = 0; attempt < 5; attempt++) {
-    try { return await SupplierOrder.create({ code: await nextCode(), vendor: vendorId, lines: clean, note, createdBy: userId }); }
-    catch (e) { if (e.code !== 11000) throw e; }
+    try { return await SupplierOrder.create({ code: await nextCode(), ...doc }); }
+    catch (e) { if (e.code !== 11000 || e.keyPattern?.requestKey) throw e; } // only a taken order number is worth retrying
   }
   throw new HttpError(500, 'Could not allocate an order number, try again');
+}
+
+async function createOrder({ vendorId, lines, note, userId }) {
+  if (!mongoose.isValidObjectId(vendorId)) throw new HttpError(400, 'Choose a supplier');
+  return insertOrder({ vendor: vendorId, lines: withoutVendor(await cleanOrderLines(lines)), note, createdBy: userId });
+}
+
+/**
+ * Kitchen staff send the list of what is needed (by default for tomorrow). It becomes one order per supplier,
+ * waiting for the manager; nothing goes to a supplier until the manager approves it.
+ * Items without a supplier are kept in an order of their own so nothing on the list is lost.
+ */
+async function requestOrder({ lines, neededFor, user, clientKey }) {
+  const day = neededFor || addDays(todayStr(), 1);
+  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day))) throw new HttpError(400, 'Invalid delivery date');
+  if (day < todayStr()) throw new HttpError(400, 'This list was for a day that has already passed');
+  const groups = new Map();
+  for (const l of await cleanOrderLines(lines)) {
+    const k = l.vendorId ? String(l.vendorId) : '';
+    groups.set(k, [...(groups.get(k) || []), l]);
+  }
+  const result = []; const fresh = [];
+  for (const [vendorId, group] of groups) {
+    const requestKey = clientKey ? `${clientKey}:${vendorId || 'none'}` : undefined;
+    const earlier = () => (requestKey ? SupplierOrder.findOne({ requestKey }) : null);
+    let order = await earlier();
+    if (!order) {
+      try {
+        order = await insertOrder({ vendor: vendorId || undefined, lines: withoutVendor(group), neededFor: day, requestedBy: user.name, requestKey, createdBy: user._id });
+        fresh.push(order);
+      } catch (e) { if (e.code !== 11000) throw e; order = await earlier(); }
+    }
+    result.push(order);
+  }
+  if (fresh.length) {
+    const list = fresh.flatMap((o) => o.lines).map((l) => `• ${l.name}: ${fmt(l.qty)} ${l.uom}`).join('\n');
+    // Urgent on purpose: these lists come in the evening and must be approved the same day, not in tomorrow's summary.
+    notifyManager(`🛒 ${user.name} sent the order list for ${niceDay(day)}:\n${list}\n\nOpen the app > Orders to check and send it.`, { urgent: true })
+      .catch((e) => console.error('order request notify failed:', e.message));
+  }
+  return result;
+}
+
+/** The manager corrects a waiting order: quantities, items, supplier. */
+async function updateOrder(orderId, { vendorId, lines }) {
+  const set = {};
+  if (vendorId !== undefined) {
+    if (!mongoose.isValidObjectId(vendorId) || !(await Vendor.exists({ _id: vendorId }))) throw new HttpError(400, 'Choose a supplier');
+    set.vendor = vendorId;
+  }
+  if (lines !== undefined) set.lines = withoutVendor(await cleanOrderLines(lines));
+  if (!Object.keys(set).length) throw new HttpError(400, 'Nothing to change');
+  const order = await SupplierOrder.findOneAndUpdate({ _id: orderId, status: 'pending_approval' }, { $set: set }, { new: true });
+  if (!order) throw new HttpError(409, 'Only orders waiting for approval can be changed');
+  return order;
 }
 
 /** One draft order per supplier from tomorrow-morning's shortages. Safe to run repeatedly. */
@@ -54,18 +113,23 @@ async function draftOrdersFromForecast({ days = 1 } = {}) {
 }
 
 const fmt = (n) => (Math.round(n * 100) / 100).toString();
+const niceDay = (day) => `${dayName(day)} ${day.split('-').reverse().join('-')}`; // Monday 14-12-2026
 function orderMessage(order) {
   const lines = order.lines.map((l) => `• ${l.name}: ${fmt(l.qty)} ${l.uom}`).join('\n');
-  return `🧾 *Order ${order.code}* from ${cfg.collegeName}\n${lines}${order.note && !/^Auto-drafted/.test(order.note) ? `\nNote: ${order.note}` : ''}\n\nPlease reply *YES* to confirm delivery today, or tell us what is not available.`;
+  return `🧾 *Order ${order.code}* from ${cfg.collegeName}${order.neededFor ? `\nDelivery: *${niceDay(order.neededFor)}*` : ''}\n${lines}${order.note && !/^Auto-drafted/.test(order.note) ? `\nNote: ${order.note}` : ''}\n\nPlease reply *YES* to confirm delivery ${order.neededFor ? `on ${niceDay(order.neededFor)}` : 'today'}, or tell us what is not available.`;
 }
 
-async function approveAndSend(orderId, userId) {
+/** manual = the manager sends the message from their own WhatsApp (gateway down); we only record it as sent. */
+async function approveAndSend(orderId, userId, { manual = false } = {}) {
   const order = await SupplierOrder.findById(orderId).populate('vendor');
   if (!order) throw new HttpError(404, 'Order not found');
   if (order.status !== 'pending_approval') throw new HttpError(409, `Order is already ${order.status}`);
-  if (!order.vendor?.phone) throw new HttpError(400, `Add a WhatsApp number for ${order.vendor?.name || 'the supplier'} in Master Data > Vendors first`);
-  const r = await sendText(order.vendor.phone, orderMessage(order));
-  if (!r.ok) throw new HttpError(502, `WhatsApp send failed: ${r.error || 'unknown error'}. Order left pending.`);
+  if (!order.vendor) throw new HttpError(400, 'Choose a supplier for this order first');
+  if (!order.vendor.phone) throw new HttpError(400, `Add a WhatsApp number for ${order.vendor?.name || 'the supplier'} in Master Data > Vendors first`);
+  if (!manual) {
+    const r = await sendText(order.vendor.phone, orderMessage(order));
+    if (!r.ok) throw new HttpError(502, `WhatsApp send failed: ${r.error || 'unknown error'}. Order left pending.`);
+  }
   order.status = 'sent'; order.approvedBy = userId; order.sentAt = new Date();
   await order.save();
   return order;
@@ -105,4 +169,4 @@ async function receiveOrder(orderId, receipts, userId) {
   return order;
 }
 
-module.exports = { createOrder, draftOrdersFromForecast, approveAndSend, confirmOrder, cancelOrder, receiveOrder, orderMessage };
+module.exports = { createOrder, requestOrder, updateOrder, draftOrdersFromForecast, approveAndSend, confirmOrder, cancelOrder, receiveOrder, orderMessage };

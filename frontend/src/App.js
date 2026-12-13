@@ -21,6 +21,7 @@ const StaffPage        = lazy(() => import('./pages/StaffPage'));
 const OrdersPage       = lazy(() => import('./pages/OrdersPage'));
 const InboxPage        = lazy(() => import('./pages/InboxPage'));
 const QuickEntryPage   = lazy(() => import('./pages/QuickEntryPage'));
+const OrderRequestPage = lazy(() => import('./pages/OrderRequestPage'));
 const StockCountPage   = lazy(() => import('./pages/StockCountPage'));
 const AlertsPage       = lazy(() => import('./pages/AlertsPage'));
 
@@ -64,6 +65,7 @@ function App() {
                 <Route path="orders" element={page(OrdersPage)} />
                 <Route path="inbox" element={page(InboxPage)} />
                 <Route path="quick-entry" element={page(QuickEntryPage)} />
+                <Route path="order-request" element={page(OrderRequestPage)} />
                 <Route path="stock-count" element={page(StockCountPage)} />
                 <Route path="inventory" element={page(InventoryPage)} />
                 <Route path="distributions" element={page(DistributionsPage)} />

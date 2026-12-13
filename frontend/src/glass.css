@@ -472,3 +472,43 @@ a.ui-btn { text-decoration: none; color: inherit; }
   .card .users-table td.users-actions > div[style] { display: grid !important; grid-template-columns: 1fr 1fr 44px; gap: 8px !important; }
   .users-table td.users-actions .btn { width: 100%; min-height: 44px; margin: 0; padding: 0 8px; justify-content: center; border: 1px solid var(--border2); }
 }
+
+/* Kitchen: entries kept on the phone while offline, and tomorrow's order list */
+.qv-waiting { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 16px; border-radius: 14px; border: 2px solid var(--warning); text-align: left;
+  background: color-mix(in srgb, var(--warning) 12%, var(--surface)); color: var(--text); font: 600 15px var(--font-body); }
+.qv-waiting > .ui-icon { flex-shrink: 0; color: var(--warning); }
+.qv-waiting > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+button.qv-waiting { cursor: pointer; } button.qv-waiting > b { font-size: 24px; }
+.qv-waiting.bad { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, var(--surface)); flex-wrap: wrap; }
+.qv-waiting.bad > .ui-icon { color: var(--danger); }
+.qv-waiting.ok { border-color: var(--border2); background: var(--surface); } .qv-waiting.ok > .ui-icon { color: var(--text2); }
+.qv-kept .qv-done-circle { background: #B45309; box-shadow: 0 0 0 14px rgba(180,83,9,.18); }
+.qv-kept .qv-done-text { color: var(--text); font-size: 22px; text-align: center; max-width: 420px; line-height: 1.4; }
+.qv-cats { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 12px; scrollbar-width: none; }
+.qv-cats::-webkit-scrollbar { display: none; }
+.qv-cat { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 16px; border-radius: 999px; border: 2px solid var(--border); background: var(--surface); color: var(--text); font: 600 14px var(--font-body); cursor: pointer; }
+.qv-cat > span { font-size: 22px; } .qv-cat.on { border-color: var(--accent); background: var(--accent-subtle); }
+.qv-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+.qv-tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; min-height: 112px; padding: 12px 6px; border-radius: 16px; border: 2px solid var(--border);
+  background: var(--surface); color: var(--text); font: 600 14px/1.25 var(--font-body); overflow-wrap: anywhere; cursor: pointer; }
+.qv-tile-pic { font-size: 44px; line-height: 1.1; } .qv-tile.on { border-color: var(--success); }
+.qv-tile-qty { position: absolute; top: 6px; right: 6px; min-width: 28px; padding: 2px 7px; border-radius: 999px; background: #15803D; color: #fff; font-size: 15px; text-align: center; }
+.qv-same { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 64px; border-radius: 16px; border: 2px solid var(--accent); background: var(--accent-subtle); color: var(--text); font: 700 18px var(--font-body); cursor: pointer; }
+input.qv-qty-num { width: 96px; text-align: center; border: 2px solid var(--border2); border-radius: 12px; background: var(--surface); padding: 4px; font-family: var(--font-body); }
+.req-actions { margin-top: 14px; } .req-actions > .ui-btn { min-height: 44px; } .req-actions > .ui-btn:first-child { flex: 1; justify-content: center; }
+
+/* Stock count: picture cards with a big number box */
+.qv-card.count-card { grid-template-columns: auto 1fr; grid-template-areas: 'pic main' 'row row'; }
+.count-card .qv-card-pic { grid-area: pic; } .count-card .qv-card-main { grid-area: main; }
+.count-card.done { border-color: var(--success); }
+.count-row { grid-area: row; display: flex; align-items: center; gap: 12px; }
+.count-sys { flex: 1; min-width: 0; color: var(--text2); font-size: 13px; } .count-sys b { display: block; font-size: 18px; color: var(--text); }
+.count-diff { font-size: 20px; font-variant-numeric: tabular-nums; } .count-diff.less { color: var(--danger); } .count-diff.more, .count-diff.same { color: var(--success); }
+.count-box { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 13px; font-weight: 600; color: var(--text2); }
+.count-box input { width: 124px; height: 60px; text-align: center; font: 800 30px var(--font-body); color: var(--text); background: var(--surface); border: 2px solid var(--border2); border-radius: 14px; padding: 0 6px; -moz-appearance: textfield; appearance: textfield; }
+.count-box input::-webkit-inner-spin-button, .count-box input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.count-box input:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+.count-search { margin-bottom: 14px; width: 100%; }
+.count-save { position: sticky; bottom: 12px; z-index: 5; display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+.count-save .qv-btn { flex-direction: row; gap: 12px; width: 100%; min-height: 64px; }
+@media (max-width: 768px) { .count-save { bottom: calc(92px + env(safe-area-inset-bottom)); } }

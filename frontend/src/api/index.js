@@ -105,7 +105,7 @@ export const messAPI = {
   createItem: (data) => isDemo() ? mockMessAPI.createItem(data) : API.post('/mess/items', data),
   updateItem: (id, data) => isDemo() ? mockMessAPI.updateItem(id, data) : API.put(`/mess/items/${id}`, data),
   deleteItem: (id, varianceReason) => isDemo() ? mockMessAPI.deleteItem(id, varianceReason) : API.delete(`/mess/items/${id}`, { data: { varianceReason } }),
-  logConsumption: (data) => isDemo() ? mockMessAPI.logConsumption(data) : API.post('/mess/consumption', data),
+  logConsumption: (data) => isDemo() ? mockMessAPI.logConsumption(data) : API.post('/mess/consumption', data, { timeout: 20000 }), // slow network: keep it on the phone instead of waiting forever
   getConsumptionLogs: () => isDemo() ? mockMessAPI.getConsumptionLogs() : API.get('/mess/consumption'),
   getMenu: () => isDemo() ? mockMessAPI.getMenu() : API.get('/mess/menu'),
   updateMenuDay: (day, data) => isDemo() ? mockMessAPI.updateMenuDay(day, data) : API.put(`/mess/menu/${day}`, data),
@@ -147,10 +147,11 @@ export const opsAPI = {
   markHandled: (id) => API.post(`/ops/inbox/${id}/handled`),
   markAllHandled: () => API.post('/ops/inbox/handled-all'),
   stockStatus: () => isDemo() ? demoData([]) : API.get('/ops/stock-status'),
-  parseUsage: (text) => isDemo() ? demoData({ lines: [], problems: ['Quick entry needs a live server (not available in demo mode)'] }) : API.post('/ops/parse-usage', { text }),
-  voiceUsage: (blob) => {
+  parseUsage: (text, purpose = 'usage') => isDemo() ? demoData({ lines: [], problems: ['Quick entry needs a live server (not available in demo mode)'] }) : API.post('/ops/parse-usage', { text, purpose }, { timeout: 45000 }),
+  voiceUsage: (blob, purpose = 'usage') => {
     if (isDemo()) return demoData({ lines: [], problems: ['Voice entry needs a live server (not available in demo mode)'] });
     const fd = new FormData();
+    fd.append('purpose', purpose); // before the file, so the server has it when the recording arrives
     fd.append('audio', blob, `voice.${/mp4/.test(blob.type) ? 'm4a' : /ogg/.test(blob.type) ? 'ogg' : 'webm'}`);
     return API.post('/ops/voice-usage', fd, { timeout: 45000 });
   },
@@ -167,13 +168,35 @@ export const staffAPI = {
   leaves: (status) => isDemo() ? demoData([]) : API.get('/staff/leaves', { params: { status } }),
   decide: (id, decision) => API.post(`/staff/leaves/${id}/decide`, { decision })
 };
+// Demo orders live in this browser only, so the staff list > approve > receive flow can be tried without a server.
+const demoOrders = {
+  all: () => { try { return JSON.parse(localStorage.getItem('demo_orders')) || []; } catch { return []; } },
+  save: (l) => localStorage.setItem('demo_orders', JSON.stringify(l)),
+  patch: (id, p) => { demoOrders.save(demoOrders.all().map((o) => (o._id === id ? { ...o, ...p } : o))); return demoData({}); },
+  request: async ({ lines, neededFor }) => {
+    const items = (await mockMessAPI.getItems()).data;
+    const list = demoOrders.all();
+    const order = { _id: `do-${Date.now()}`, code: `ORD-DEMO-${list.length + 1}`, status: 'pending_approval', requestedBy: 'Demo cook', neededFor, createdAt: new Date().toISOString(), message: 'Demo order',
+      lines: lines.map((l) => { const it = items.find((i) => i._id === l.item) || {}; return { item: l.item, name: it.name, uom: it.uom, qty: l.qty }; }) };
+    demoOrders.save([order, ...list]);
+    return { data: [order] };
+  },
+  update: async (id, { vendorId, lines }) => {
+    const o = demoOrders.all().find((x) => x._id === id);
+    const vendor = vendorId ? (await mockMasterAPI.getAll('vendors')).data.find((v) => v._id === vendorId) : o.vendor;
+    return demoOrders.patch(id, { vendor, lines: lines ? lines.map((l) => ({ ...o.lines.find((x) => x.item === l.item), qty: l.qty })) : o.lines });
+  }
+};
 export const ordersAPI = {
-  list: (status) => isDemo() ? demoData([]) : API.get('/orders', { params: { status } }),
+  // Kitchen staff's list for the next day; the manager approves it before it reaches a supplier.
+  request: (data) => isDemo() ? demoOrders.request(data) : API.post('/orders/request', data, { timeout: 20000 }),
+  update: (id, data) => isDemo() ? demoOrders.update(id, data) : API.put(`/orders/${id}`, data),
+  list: (status) => isDemo() ? demoData(demoOrders.all()) : API.get('/orders', { params: { status } }),
   suggest: (days) => isDemo() ? demoData({ headcount: {}, dates: [], suppliers: [], noVendor: [], unmatched: [], warnings: [] }) : API.get('/orders/suggest', { params: { days } }),
   create: (data) => API.post('/orders', data),
-  approve: (id) => API.post(`/orders/${id}/approve`),
-  confirm: (id) => API.post(`/orders/${id}/confirm`),
-  cancel: (id) => API.post(`/orders/${id}/cancel`),
-  receive: (id, receipts) => API.post(`/orders/${id}/receive`, { receipts })
+  approve: (id, manual = false) => isDemo() ? demoOrders.patch(id, { status: 'sent' }) : API.post(`/orders/${id}/approve`, { manual }),
+  confirm: (id) => isDemo() ? demoOrders.patch(id, { status: 'confirmed' }) : API.post(`/orders/${id}/confirm`),
+  cancel: (id) => isDemo() ? demoOrders.patch(id, { status: 'cancelled' }) : API.post(`/orders/${id}/cancel`),
+  receive: (id, receipts) => isDemo() ? demoOrders.patch(id, { status: 'received' }) : API.post(`/orders/${id}/receive`, { receipts })
 };
 messAPI.countItem = (id, data) => API.post(`/mess/items/${id}/count`, data);

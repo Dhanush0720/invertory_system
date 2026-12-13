@@ -24,7 +24,10 @@ function cleanLines(lines, qtyKey, label) {
  * every deduction is guarded by `quantity >= qty` in the same DB operation (no check-then-write race),
  * and anything already deducted is put back if a later step fails.
  */
-async function applyConsumption({ mealType = 'GENERAL', itemsUsed = [], spoilage = [], date, issuedBy, issuedTo, purposeOfUsed, particulars, recordedBy, source = 'app' }) {
+async function applyConsumption({ mealType = 'GENERAL', itemsUsed = [], spoilage = [], date, issuedBy, issuedTo, purposeOfUsed, particulars, recordedBy, source = 'app', clientKey }) {
+  const alreadyLogged = () => (clientKey ? MessConsumption.findOne({ clientKey }) : null);
+  const earlier = await alreadyLogged();
+  if (earlier) return earlier; // the phone re-sent an entry we already have
   if (!MEALS.includes(mealType)) throw new HttpError(400, `mealType must be one of ${MEALS.join(', ')}`);
   const used = cleanLines(itemsUsed, 'qtyUsed', 'Usage');
   const spoiled = cleanLines(spoilage, 'qtySpoiled', 'Spoilage');
@@ -46,7 +49,7 @@ async function applyConsumption({ mealType = 'GENERAL', itemsUsed = [], spoilage
     }
     const spoilReasons = (spoilage || []).reduce((a, s) => ({ ...a, [String(s.item)]: s.reason }), {});
     const log = await MessConsumption.create({
-      date: date || new Date(), mealType, source, issuedBy, issuedTo, purposeOfUsed, particulars, recordedBy,
+      date: date || new Date(), mealType, source, issuedBy, issuedTo, purposeOfUsed, particulars, recordedBy, clientKey,
       itemsUsed: [...used].map(([item, qtyUsed]) => ({ item, qtyUsed })),
       spoilage: [...spoiled].map(([item, qtySpoiled]) => ({ item, qtySpoiled, reason: spoilReasons[item] }))
     });
@@ -55,6 +58,8 @@ async function applyConsumption({ mealType = 'GENERAL', itemsUsed = [], spoilage
     return log;
   } catch (err) {
     for (const [id, qty] of applied) await MessItem.updateOne({ _id: id }, { $inc: { quantity: qty } }).catch(() => {});
+    const twin = await alreadyLogged(); // two copies arrived at the same moment: the other one won
+    if (twin) return twin;
     throw err;
   }
 }

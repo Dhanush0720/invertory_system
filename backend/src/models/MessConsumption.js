@@ -21,7 +21,9 @@ const messConsumptionSchema = new mongoose.Schema({
   issuedTo: { type: String, trim: true },
   purposeOfUsed: { type: String, trim: true },
   particulars: { type: String, trim: true },
-  recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
+  recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  clientKey: { type: String } // set by the app so an entry re-sent after a lost connection is only counted once
 }, { timestamps: true });
+messConsumptionSchema.index({ clientKey: 1 }, { unique: true, partialFilterExpression: { clientKey: { $type: 'string' } } });
 
 module.exports = mongoose.model('MessConsumption', messConsumptionSchema);

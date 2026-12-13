@@ -215,6 +215,84 @@ const step = async (name, fn) => { try { await fn(); passed++; console.log('  âœ
     const t = await call('GET', '/ops/today'); assert.equal(t.status, 200);
   });
 
+  console.log('\nOffline re-sends and order lists from kitchen staff');
+  await Promise.all([M('MessConsumption').init(), M('SupplierOrder').init()]);
+  const kitchenUser = await User.create({ name: 'Lakshmi', email: 'c@x.com', password: 'Passw0rd!Passw0rd', role: 'mess_staff' });
+  const cookToken = jwt.sign({ id: kitchenUser._id }, process.env.JWT_SECRET);
+  const asCook = async (method, path, body) => { const r = await fetch(base + path, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cookToken}` }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  await step('kitchen staff cannot change the stock catalog; the mess manager can; kitchen staff can still count', async () => {
+    const boss = await User.create({ name: 'Mess Manager', email: 'mm@x.com', password: 'Passw0rd!Passw0rd', role: 'mess' });
+    const bossToken = jwt.sign({ id: boss._id }, process.env.JWT_SECRET);
+    const tryAs = async (tok, method, path, body) => (await fetch(base + path, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` }, body: body && JSON.stringify(body) })).status;
+    const item = await M('MessItem').create({ name: 'Catalog Test', category: 'OTHER', uom: 'Kg', quantity: 5 });
+    assert.equal(await tryAs(cookToken, 'POST', '/mess/items', { name: 'Cook Item', category: 'OTHER', uom: 'Kg' }), 403);
+    assert.equal(await tryAs(cookToken, 'PUT', `/mess/items/${item._id}`, { name: 'Changed' }), 403);
+    assert.equal(await tryAs(bossToken, 'POST', '/mess/items', { name: 'Boss Item', category: 'OTHER', uom: 'Kg' }), 201);
+    assert.equal(await tryAs(bossToken, 'PUT', `/mess/items/${item._id}`, { name: 'Catalog Test 2' }), 200);
+    assert.equal(await tryAs(cookToken, 'GET', '/mess/items'), 200);
+    assert.equal(await tryAs(cookToken, 'POST', `/mess/items/${item._id}/count`, { countedQty: 4 }), 200);
+    await M('MessItem').deleteMany({ name: { $in: ['Catalog Test 2', 'Boss Item'] } });
+  });
+  const shop = await M('Vendor').create({ name: 'Sri Dairy', phone: '919888800077' });
+  const curd = await M('MessItem').create({ name: 'Curd', category: 'DAIRY', uom: 'Kg', quantity: 50, vendor: shop._id });
+  const paneer = await M('MessItem').create({ name: 'Paneer', category: 'DAIRY', uom: 'Kg', quantity: 0 });
+  const stockOf = async (i) => (await M('MessItem').findById(i._id)).quantity;
+
+  await step('usage re-sent with the same id is counted once, one after another and at the same moment', async () => {
+    const entry = { mealType: 'LUNCH', itemsUsed: [{ item: curd._id, qtyUsed: 5 }], clientId: 'entry-aaaa-1' };
+    const a = await asCook('POST', '/mess/consumption', entry); const b = await asCook('POST', '/mess/consumption', entry);
+    assert.equal(a.status, 201); assert.equal(b.status, 201); assert.equal(a.body._id, b.body._id);
+    assert.equal(await stockOf(curd), 45);
+    const big = { ...entry, itemsUsed: [{ item: curd._id, qtyUsed: 30 }], clientId: 'entry-aaaa-2' }; // a second copy would not even fit in stock
+    const rs = await Promise.all(Array.from({ length: 6 }, () => asCook('POST', '/mess/consumption', big)));
+    assert.equal(await stockOf(curd), 15, 'stock went down once');
+    assert.equal(await M('MessConsumption').countDocuments({ clientKey: `${kitchenUser._id}:entry-aaaa-2` }), 1);
+    assert.ok(rs.some((r) => r.status === 201));
+  });
+  await step('entries without an id still work and are separate', async () => {
+    const e = { mealType: 'LUNCH', itemsUsed: [{ item: curd._id, qtyUsed: 1 }] };
+    await asCook('POST', '/mess/consumption', e); await asCook('POST', '/mess/consumption', e);
+    assert.equal(await stockOf(curd), 13);
+  });
+  let reqs;
+  await step('staff list becomes one waiting order per supplier for tomorrow; manager is told at once; supplier is not', async () => {
+    wa.outbox.length = 0;
+    const list = { lines: [{ item: milk._id, qty: 50 }, { item: curd._id, qty: 20 }, { item: paneer._id, qty: 4 }], clientId: 'order-bbbb-1' };
+    const r = await asCook('POST', '/orders/request', list);
+    assert.equal(r.status, 201, JSON.stringify(r.body)); reqs = r.body; assert.equal(reqs.length, 3);
+    assert.ok(reqs.every((o) => o.status === 'pending_approval' && o.requestedBy === 'Lakshmi' && o.neededFor === require('../services/time').addDays(todayStr(), 1)));
+    const again = await asCook('POST', '/orders/request', list);
+    assert.deepEqual(again.body.map((o) => o._id), reqs.map((o) => o._id), 're-send creates nothing new');
+    await new Promise((ok) => setTimeout(ok, 100));
+    assert.equal(wa.outbox.length, 1); assert.equal(wa.outbox[0].to, process.env.MANAGER_PHONE); assert.match(wa.outbox[0].body, /Curd: 20 Kg/);
+  });
+  await step('staff cannot approve or edit; bad lists are refused', async () => {
+    assert.equal((await asCook('POST', `/orders/${reqs[0]._id}/approve`)).status, 403);
+    assert.equal((await asCook('PUT', `/orders/${reqs[0]._id}`, { lines: [] })).status, 403);
+    assert.equal((await asCook('POST', '/orders/request', { lines: [] })).status, 400);
+    assert.equal((await asCook('POST', '/orders/request', { lines: [{ item: milk._id, qty: -1 }] })).status, 400);
+    assert.equal((await asCook('POST', '/orders/request', { lines: [{ item: milk._id, qty: 1 }], neededFor: '2020-01-01' })).status, 400);
+    assert.equal((await asCook('POST', '/orders/request', { lines: [{ item: milk._id, qty: 1 }], neededFor: { $gt: '' } })).status, 400);
+  });
+  await step('manager corrects the quantity, approves, and the supplier gets the corrected list with the delivery day', async () => {
+    const o = reqs.find((x) => x.vendor === String(shop._id));
+    const u = await call('PUT', `/orders/${o._id}`, { lines: [{ item: curd._id, qty: 25 }] }); assert.equal(u.status, 200, JSON.stringify(u.body));
+    wa.outbox.length = 0;
+    assert.equal((await call('POST', `/orders/${o._id}/approve`)).status, 200);
+    assert.equal(wa.outbox[0].to, '919888800077'); assert.match(wa.outbox[0].body, /Curd: 25 Kg/); assert.match(wa.outbox[0].body, /Delivery: \*\w+day \d\d-\d\d-\d{4}\*/);
+    assert.equal((await call('PUT', `/orders/${o._id}`, { lines: [{ item: curd._id, qty: 1 }] })).status, 409, 'sent orders are locked');
+  });
+  await step('item without a supplier: cannot be sent until one is chosen; manual send records without messaging', async () => {
+    const o = reqs.find((x) => !x.vendor);
+    assert.match((await call('POST', `/orders/${o._id}/approve`)).body.message, /supplier/);
+    assert.equal((await call('PUT', `/orders/${o._id}`, { vendorId: shop._id })).status, 200);
+    const shown = (await call('GET', '/orders?status=pending_approval')).body.find((x) => x._id === o._id);
+    assert.match(shown.message, /Paneer: 4 Kg/);
+    wa.outbox.length = 0;
+    const r = await call('POST', `/orders/${o._id}/approve`, { manual: true });
+    assert.equal(r.status, 200); assert.equal(r.body.status, 'sent'); assert.equal(wa.outbox.length, 0);
+  });
+
   srv.close(); await mongoose.disconnect();
   console.log(`\n${passed} checks passed${process.exitCode ? ', SOME FAILED' : ''}`);
 })().catch((e) => { console.error('FATAL', e); process.exit(1); });

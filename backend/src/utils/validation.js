@@ -96,6 +96,12 @@ function isValidObjectId(id) {
   return mongoose.Types.ObjectId.isValid(id);
 }
 
+// The phone gives every entry its own id so a re-send after a lost connection is recognised. Scoped to the user,
+// so one person's id can never match another's entry.
+function clientKeyOf(user, clientId) {
+  return typeof clientId === 'string' && /^[\w-]{8,64}$/.test(clientId) ? `${user._id}:${clientId}` : undefined;
+}
+
 function sanitizeItemPayload(body = {}) {
   const quantityPurchased = parseNonNegativeNumber(body.quantityPurchased);
   const unitPrice = parseNonNegativeNumber(body.unitPrice, 0);
@@ -219,6 +225,7 @@ function sanitizeMasterPayload(type, body = {}) {
 module.exports = {
   USER_ROLES,
   ALLOWED_UPLOAD_MIME_TYPES,
+  clientKeyOf,
   escapeRegex,
   isStrongPassword,
   isValidEmail,

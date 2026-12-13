@@ -12,7 +12,7 @@ const StockAdjustment = require('../models/StockAdjustment');
 const HttpError = require('../services/httpError');
 const { applyConsumption } = require('../services/consumption');
 const { buildForecast } = require('../services/forecast');
-const { escapeRegex, isValidObjectId } = require('../utils/validation');
+const { escapeRegex, isValidObjectId, clientKeyOf } = require('../utils/validation');
 
 // Case-insensitive exact name match. Names come from uploaded spreadsheets, so they must be escaped
 // before being used in a regex (otherwise "(a+)+$" freezes the server, or ".*" matches every item).
@@ -74,7 +74,7 @@ router.get('/items', protect, async (req, res) => {
 });
 
 // POST /api/mess/items - Add a new catalog item
-router.post('/items', protect, authorize('admin', 'mess', 'mess_staff'), async (req, res) => {
+router.post('/items', protect, authorize('admin', 'mess'), async (req, res) => {
   try {
     // Only copy known, editable fields. Never pass req.body straight to the database (mass assignment).
     const data = {};
@@ -102,7 +102,7 @@ router.post('/items', protect, authorize('admin', 'mess', 'mess_staff'), async (
 });
 
 // PUT /api/mess/items/:id - Update item details (whitelisted). Quantity changes require a reason and are recorded.
-router.put('/items/:id', protect, authorize('admin', 'mess', 'mess_staff'), async (req, res) => {
+router.put('/items/:id', protect, authorize('admin', 'mess'), async (req, res) => {
   try {
     const existing = await MessItem.findById(req.params.id);
     if (!existing) return res.status(404).json({ message: 'Item not found' });
@@ -206,8 +206,8 @@ router.delete('/items/:id', protect, authorize('admin', 'mess'), async (req, res
 // POST /api/mess/consumption - Log daily usage and spoilage (atomic, all-or-nothing)
 router.post('/consumption', protect, authorize('admin', 'mess', 'mess_staff'), async (req, res) => {
   try {
-    const { mealType, itemsUsed = [], spoilage = [], date, issuedBy, issuedTo, purposeOfUsed, particulars } = req.body;
-    const log = await applyConsumption({ mealType, itemsUsed, spoilage, date, issuedBy, issuedTo, purposeOfUsed, particulars, recordedBy: req.user._id, source: 'app' });
+    const { mealType, itemsUsed = [], spoilage = [], date, issuedBy, issuedTo, purposeOfUsed, particulars, clientId } = req.body;
+    const log = await applyConsumption({ mealType, itemsUsed, spoilage, date, issuedBy, issuedTo, purposeOfUsed, particulars, recordedBy: req.user._id, source: 'app', clientKey: clientKeyOf(req.user, clientId) });
     res.status(201).json(log);
   } catch (err) { fail(res, err, 'Failed to log consumption'); }
 });

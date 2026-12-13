@@ -39,6 +39,13 @@ const dict = {
     'voice.saved': 'Saved', 'voice.confirm': 'Is this right?', 'voice.low': 'Not enough in stock', 'voice.noMic': 'Microphone is blocked. Tap the icon beside the web address, then allow Microphone.', 'voice.micMissing': 'Could not use the microphone. Check that one is connected and no other app is using it.',
     'voice.fallback': 'Server voice is off. Using phone speech instead, tap again.', 'voice.listen': 'Listen',
     'uom.Kg': 'kg', 'uom.Litre': 'litre', 'uom.Pack': 'packet', 'uom.Bag': 'bag', 'uom.Nos': 'pieces',
+    'nav.orderRequest': 'Tomorrow\'s list',
+    'kept.saved': 'Saved on this phone. It will be sent when the internet is back.', 'kept.waiting': 'waiting for internet', 'kept.sent': 'Saved entries were sent', 'kept.recorded': 'Spoken at',
+    'kept.failed': 'Could not be saved', 'kept.retry': 'Try again', 'kept.needNet': 'No internet. Please try again when it is back.',
+    'req.title': 'Order for tomorrow', 'req.sub': 'Tap the food or speak. The manager checks it, then it goes to the shop.', 'req.same': 'Same as last time', 'req.sent': 'Sent to the manager', 'req.send': 'Send', 'req.yours': 'Lists already sent',
+    'req.hint': 'Say what is needed tomorrow. Example: "milk fifty litres, curd twenty kilos"', 'req.fromStaff': 'Lists from your staff', 'req.for': 'For', 'req.chooseShop': 'Choose the shop', 'req.noPhone': 'This shop has no WhatsApp number. Add it in Master Data > Vendors.',
+    'req.manual': 'Send from my own WhatsApp', 'req.markSent': 'I sent it', 'req.empty': 'No items in the stock list for this group',
+    'cat.ALL': 'All', 'cat.DAIRY': 'Dairy', 'cat.VEGETABLE': 'Vegetables', 'cat.GROCERY': 'Grocery', 'cat.FRUIT': 'Fruit', 'cat.MEAT': 'Meat', 'cat.SPICE': 'Spices', 'cat.OTHER': 'Other',
     'lang.switch': 'తెలుగు'
   },
   te: {
@@ -77,6 +84,13 @@ const dict = {
     'voice.saved': 'నమోదు అయింది', 'voice.confirm': 'ఇది సరైనదేనా?', 'voice.low': 'స్టాక్ సరిపోదు', 'voice.noMic': 'మైక్ బ్లాక్ అయింది. వెబ్ అడ్రస్ పక్కన ఉన్న గుర్తును నొక్కి, మైక్రోఫోన్‌కు అనుమతి ఇవ్వండి.', 'voice.micMissing': 'మైక్ పని చేయడం లేదు. మైక్ ఉందో లేదో, వేరే యాప్ వాడుతోందో చూడండి.',
     'voice.fallback': 'సర్వర్ వాయిస్ లేదు. ఫోన్ వాయిస్ వాడుతున్నాం, మళ్ళీ నొక్కండి.', 'voice.listen': 'వినండి',
     'uom.Kg': 'కిలోలు', 'uom.Litre': 'లీటర్లు', 'uom.Pack': 'ప్యాకెట్లు', 'uom.Bag': 'బస్తాలు', 'uom.Nos': 'ముక్కలు',
+    'nav.orderRequest': 'రేపటి జాబితా',
+    'kept.saved': 'ఫోన్‌లో భద్రంగా ఉంది. ఇంటర్నెట్ రాగానే పంపబడుతుంది.', 'kept.waiting': 'ఇంటర్నెట్ కోసం వేచి ఉంది', 'kept.sent': 'దాచిన నమోదులు పంపబడ్డాయి', 'kept.recorded': 'చెప్పిన సమయం',
+    'kept.failed': 'నమోదు కాలేదు', 'kept.retry': 'మళ్ళీ ప్రయత్నించు', 'kept.needNet': 'ఇంటర్నెట్ లేదు. వచ్చాక మళ్ళీ ప్రయత్నించండి.',
+    'req.title': 'రేపటి ఆర్డర్', 'req.sub': 'సరుకు బొమ్మను నొక్కండి లేదా చెప్పండి. మేనేజర్ చూసి షాపుకు పంపుతారు.', 'req.same': 'గతసారి లాగే', 'req.sent': 'మేనేజర్‌కు పంపబడింది', 'req.send': 'పంపు', 'req.yours': 'ఇప్పటికే పంపిన జాబితాలు',
+    'req.hint': 'రేపటికి ఏమి కావాలో చెప్పండి. ఉదా: "పాలు యాభై లీటర్లు, పెరుగు ఇరవై కిలోలు"', 'req.fromStaff': 'మీ సిబ్బంది పంపిన జాబితాలు', 'req.for': 'ఎప్పటికి', 'req.chooseShop': 'షాపును ఎంచుకోండి', 'req.noPhone': 'ఈ షాపుకు WhatsApp నంబర్ లేదు. మాస్టర్ డేటా > Vendors లో చేర్చండి.',
+    'req.manual': 'నా WhatsApp నుండి పంపు', 'req.markSent': 'నేను పంపాను', 'req.empty': 'ఈ విభాగంలో సరుకులు లేవు',
+    'cat.ALL': 'అన్నీ', 'cat.DAIRY': 'పాల పదార్థాలు', 'cat.VEGETABLE': 'కూరగాయలు', 'cat.GROCERY': 'కిరాణా', 'cat.FRUIT': 'పండ్లు', 'cat.MEAT': 'మాంసం', 'cat.SPICE': 'మసాలాలు', 'cat.OTHER': 'ఇతరం',
     'lang.switch': 'English'
   }
 };

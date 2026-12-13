@@ -79,7 +79,7 @@ router.post('/parse-usage', protect, authorize(...MANAGE, 'mess_staff'), route(a
   const items = await MessItem.find();
   const local = parseLocally(text, items);
   if (local.problems.length || !local.lines.length) {
-    const ai = await parseUsageWithStock({ text }, items);
+    const ai = await parseUsageWithStock({ text, forOrder: req.body.purpose === 'order' }, items);
     if (ai && ai.lines.length && ai.problems.length <= local.problems.length) return res.json({ ...ai, mealType: ai.mealType || local.mealType, source: 'ai' });
   }
   res.json(local);
@@ -97,7 +97,7 @@ router.post('/voice-usage', protect, authorize(...MANAGE, 'mess_staff'), voiceUp
   if (!process.env.GEMINI_API_KEY) throw new HttpError(503, 'Voice understanding is not set up on the server (GEMINI_API_KEY)');
   const items = await MessItem.find();
   if (!items.length) throw new HttpError(400, 'The stock list is empty. Add mess items first.');
-  const out = await parseUsageWithStock({ audio: req.file.buffer, mime: req.file.mimetype }, items);
+  const out = await parseUsageWithStock({ audio: req.file.buffer, mime: req.file.mimetype, forOrder: req.body.purpose === 'order' }, items);
   if (!out) throw new HttpError(502, 'Could not understand the recording. Please try again.');
   res.json(out);
 }));

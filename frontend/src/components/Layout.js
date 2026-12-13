@@ -3,10 +3,11 @@ import { useAuth } from '../context/AuthContext';
 import { COLLEGE_NAME, COLLEGE_SUB, LOGO_PATH } from '../config/logo';
 import { useState, useEffect, useMemo, Fragment } from 'react';
 import CommandPalette from './CommandPalette';
-import { Icon } from './ui';
+import { Icon, useToast } from './ui';
 import { useLang } from '../i18n';
 import { opsAPI, alertsAPI } from '../api';
 import { isInventoryAlert } from '../utils/alerts';
+import { startQueueSync } from '../utils/offlineQueue';
 
 const OPS = ['admin', 'staff', 'mess', 'viewer'];
 // area: which side of the Inventory | Mess switch a screen belongs to; 'both' = shown on either side (admin).
@@ -16,10 +17,11 @@ const NAV = [
     { to: '/staff', key: 'nav.staff', icon: 'users', roles: OPS, area: 'mess' },
     { to: '/orders', key: 'nav.orders', icon: 'cart', roles: OPS, area: 'mess' },
     { to: '/inbox', key: 'nav.inbox', icon: 'inbox', badge: 'inbox', roles: OPS, area: 'mess' },
-    { to: '/quick-entry', key: 'nav.quick', icon: 'mic', roles: ['admin', 'staff', 'mess', 'mess_staff'], area: 'mess' }
+    { to: '/quick-entry', key: 'nav.quick', icon: 'mic', roles: ['admin', 'staff', 'mess', 'mess_staff'], area: 'mess' },
+    { to: '/order-request', key: 'nav.orderRequest', icon: 'truck', roles: ['admin', 'mess', 'mess_staff'], area: 'mess' }
   ] },
   { group: 'nav.group.stock', items: [
-    { to: '/mess', key: 'nav.mess', icon: 'utensils', roles: ['admin', 'staff', 'viewer', 'mess', 'mess_staff'], area: 'mess' },
+    { to: '/mess', key: 'nav.mess', icon: 'utensils', roles: ['admin', 'staff', 'viewer', 'mess'], area: 'mess' },
     { to: '/stock-count', key: 'nav.count', icon: 'clipboard', roles: ['admin', 'mess', 'mess_staff'], area: 'mess' },
     { to: '/inventory', key: 'nav.inventory', icon: 'box', roles: ['admin', 'staff', 'viewer'], area: 'inventory' },
     { to: '/distributions', key: 'nav.distributions', icon: 'truck', roles: ['admin', 'staff', 'viewer'], area: 'inventory' },
@@ -32,7 +34,7 @@ const NAV = [
     { to: '/audit-logs', key: 'nav.audit', icon: 'clipboard', roles: ['admin'], hideInDemo: true, area: 'both' }
   ] }
 ];
-const BOTTOM = { mess_staff: ['/quick-entry', '/mess', '/stock-count'], default: ['/', '/staff', '/orders', '/quick-entry', '/inbox'] };
+const BOTTOM = { mess_staff: ['/quick-entry', '/order-request', '/stock-count'], default: ['/', '/staff', '/orders', '/quick-entry', '/inbox'] };
 const AREA_OF = Object.fromEntries(NAV.flatMap((g) => g.items.map((i) => [i.to, i.area])));
 const INVENTORY_PATHS = ['/inventory', '/distributions', '/dashboard', '/alerts'];
 // Shared (admin) screens return null: they keep whichever side the person was on.
@@ -96,6 +98,10 @@ export default function Layout() {
     if (user && !allowed.includes(location.pathname)) navigate(role === 'mess_staff' ? '/quick-entry' : '/', { replace: true });
   }, [user, role, allowed, location.pathname, navigate]);
 
+  // Kitchen entries saved on this phone while offline are sent from any screen once the internet is back.
+  const toast = useToast();
+  useEffect(() => (user?.id ? startQueueSync(user.id, () => toast(t('kept.sent'))) : undefined), [user?.id, toast, t]);
+
   // Unread inbox badge
   useEffect(() => {
     if (isDemoActive || !OPS.includes(role)) return undefined;
@@ -124,7 +130,7 @@ export default function Layout() {
   const handleInstall = async () => { if (!deferredPrompt) return; deferredPrompt.prompt(); await deferredPrompt.userChoice; setDeferredPrompt(null); };
   const handleResetDemo = () => {
     if (window.confirm('Reset all demo data in localStorage back to default values?')) {
-      ['items', 'distributions', 'alerts', 'audit', 'vendors', 'departments', 'particulars', 'mess_items', 'mess_logs', 'mess_menu'].forEach((k) => localStorage.removeItem(`demo_${k}`));
+      ['items', 'distributions', 'alerts', 'audit', 'vendors', 'departments', 'particulars', 'mess_items', 'mess_logs', 'mess_menu', 'orders'].forEach((k) => localStorage.removeItem(`demo_${k}`));
       window.location.reload();
     }
   };

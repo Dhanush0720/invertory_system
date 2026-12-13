@@ -1,16 +1,21 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { opsAPI, messAPI } from '../api';
+import { opsAPI, messAPI, ordersAPI } from '../api';
 import { useLang } from '../i18n';
-import { Icon, useToast, errMsg, fmtQty } from './ui';
+import { useAuth } from '../context/AuthContext';
+import { useSpeaker } from '../hooks/useSpeaker';
+import { Icon, useToast, errMsg, fmtQty, fmtTimeIST } from './ui';
+import { isOffline, newId, queueAdd, queueRemove, queueRetry, useQueue } from '../utils/offlineQueue';
+import { pictureOf } from '../utils/foodPictures';
 
 // Voice-first Quick Entry for kitchen staff who cannot read or write.
 // Everything important is a picture, a big number, a sound or a spoken sentence: tap the mic, speak in Telugu,
 // see the items as picture cards, hear them read back, tap the big green tick.
+// kind 'usage' logs what was cooked with; kind 'order' sends tomorrow's shopping list to the manager.
+// Without internet, recordings and approved entries are kept on the phone (utils/offlineQueue) and sent later.
 
 const MEALS = [
   { value: 'BREAKFAST', emoji: '🌅' }, { value: 'LUNCH', emoji: '☀️' }, { value: 'SNACKS', emoji: '☕' }, { value: 'DINNER', emoji: '🌙' }
 ];
-const CATEGORY_EMOJI = { GROCERY: '🌾', VEGETABLE: '🥬', DAIRY: '🥛', MEAT: '🍗', SPICE: '🌶️', FRUIT: '🍌', OTHER: '📦' };
 const MAX_SECONDS = 60;
 
 const pickMime = () => {
@@ -28,37 +33,22 @@ function beep(freq = 880, ms = 120) {
   } catch { /* no audio: fine */ }
 }
 
-// Read text aloud in Telugu when the phone has a Telugu voice (most Android phones do). Never read Telugu with an English voice.
-function useSpeaker(lang) {
-  const [voice, setVoice] = useState(null);
-  useEffect(() => {
-    if (!window.speechSynthesis) return undefined;
-    const pick = () => {
-      const want = lang === 'te' ? 'te' : 'en';
-      const vs = window.speechSynthesis.getVoices();
-      setVoice(vs.find((v) => v.lang?.toLowerCase().startsWith(`${want}-in`)) || vs.find((v) => v.lang?.toLowerCase().startsWith(want)) || null);
-    };
-    pick();
-    window.speechSynthesis.addEventListener?.('voiceschanged', pick);
-    return () => window.speechSynthesis.removeEventListener?.('voiceschanged', pick);
-  }, [lang]);
-  return useCallback((text) => {
-    if (!voice || !text) return;
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.voice = voice; u.lang = voice.lang; u.rate = 0.9;
-    window.speechSynthesis.speak(u);
-  }, [voice]);
-}
-
 const stepFor = (l) => (['Kg', 'Litre'].includes(l.uom) && l.qtyUsed < 5 ? 0.5 : 1);
 const round = (n) => Math.round(n * 1000) / 1000;
+// Orders run to 50-100 litres: whole steps, and fives above 10.
+const orderStep = ({ uom, qtyUsed: q }, dir) => (q > 10 || (q === 10 && dir > 0) ? 5 : q < 1 || (q === 1 && dir < 0) ? stepFor({ uom, qtyUsed: q }) : 1);
 
-export default function VoiceEntry({ meal, setMeal }) {
+export default function VoiceEntry({ meal, setMeal, kind = 'usage', items = [], lastLines = [], neededFor, onSaved }) {
+  const isOrder = kind === 'order';
+  const { user } = useAuth();
+  const queue = useQueue(user?.id).filter((e) => e.kind === kind);
+  const loadedRef = useRef(null);   // the saved recording now being checked on screen
+  const entryIdRef = useRef(null);  // same id for every try of one entry, so the server counts it once
+  const [recordedAt, setRecordedAt] = useState(null);
   const { t, lang } = useLang();
   const toast = useToast();
   const say = useSpeaker(lang);
-  const [phase, setPhase] = useState('idle'); // idle | recording | thinking | review | saving | done
+  const [phase, setPhase] = useState('idle'); // idle | recording | thinking | review | saving | done | kept
   const [seconds, setSeconds] = useState(0);
   const [lines, setLines] = useState([]);
   const linesRef = useRef(lines); linesRef.current = lines;
@@ -80,7 +70,7 @@ export default function VoiceEntry({ meal, setMeal }) {
 
   // Merge new results into what is already on screen ("say more" adds, same item adds up)
   const merge = useCallback((data) => {
-    if (data.mealType) setMeal(data.mealType);
+    if (data.mealType && !isOrder) setMeal(data.mealType);
     if (data.transcript) setHeard((h) => (h ? `${h} · ${data.transcript}` : data.transcript));
     const next = linesRef.current.map((l) => ({ ...l }));
     for (const l of data.lines || []) {
@@ -92,7 +82,25 @@ export default function VoiceEntry({ meal, setMeal }) {
     if (!next.length && !(data.problems || []).length) { say(t('voice.nothing')); toast(t('voice.nothing'), 'bad'); setPhase('idle'); return; }
     readBack(data.lines || [], data.problems || []);
     setPhase(next.length ? 'review' : 'idle');
-  }, [readBack, say, setMeal, t, toast]);
+  }, [readBack, say, setMeal, t, toast, isOrder]);
+
+  // No internet: put it on the phone and say so, then carry on.
+  const keep = async (entry) => {
+    await queueAdd({ id: newId(), kind, userId: user.id, meal, ...entry });
+    say(t('kept.saved'));
+    setPhase('kept');
+  };
+
+  // A recording made offline has now been understood: bring it up for the usual check as soon as the screen is free.
+  const ready = queue.find((e) => e.result && !e.error);
+  useEffect(() => {
+    if (!ready || phase !== 'idle' || linesRef.current.length || loadedRef.current) return;
+    if (!isOrder && ready.meal) setMeal(ready.meal);
+    const found = (ready.result.lines || []).length > 0;
+    if (found) { loadedRef.current = ready.id; setRecordedAt(ready.createdAt); }
+    else queueRemove(ready.id).catch(() => {}); // nothing usable in it; merge() asks to say it again
+    merge(ready.result);
+  }, [ready, phase, isOrder, merge, setMeal]);
 
   const stopTracks = () => { streamRef.current?.getTracks().forEach((tr) => tr.stop()); streamRef.current = null; };
   useEffect(() => () => { clearInterval(timerRef.current); stopTracks(); window.speechSynthesis?.cancel(); }, []);
@@ -100,9 +108,12 @@ export default function VoiceEntry({ meal, setMeal }) {
   const sendAudio = async (blob) => {
     setPhase('thinking');
     try {
-      const { data } = await opsAPI.voiceUsage(blob);
+      const { data } = await opsAPI.voiceUsage(blob, kind);
       merge(data);
     } catch (e) {
+      if (isOffline(e)) {
+        try { await keep({ stage: 'voice', blob }); return; } catch (err) { console.error('could not keep recording:', err); }
+      }
       if (e.response?.status === 503 && SR) { // server has no Gemini key: use the phone's own speech recognition from now on
         sessionStorage.setItem('voiceServerOff', '1'); setServerVoice(false); toast(t('voice.fallback'), 'bad');
       } else { toast(errMsg(e), 'bad'); say(t('voice.nothing')); }
@@ -143,14 +154,16 @@ export default function VoiceEntry({ meal, setMeal }) {
     rec.interimResults = false; rec.continuous = true; rec.maxAlternatives = 1;
     const said = [];
     rec.onresult = (e) => { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) said.push(e.results[i][0].transcript); };
-    rec.onerror = (e) => { if (e.error === 'not-allowed') micFailed('voice.noMic'); else if (e.error === 'audio-capture') micFailed('voice.micMissing'); };
+    rec.onerror = (e) => { if (e.error === 'not-allowed') micFailed('voice.noMic'); else if (e.error === 'audio-capture') micFailed('voice.micMissing'); else if (e.error === 'network') micFailed('kept.needNet'); };
     rec.onend = async () => {
       clearInterval(timerRef.current); beep(520);
       const text = said.join(', ').trim();
       if (!text) { setPhase(linesRef.current.length ? 'review' : 'idle'); say(t('voice.nothing')); return; }
       setPhase('thinking');
-      try { const { data } = await opsAPI.parseUsage(text); merge({ ...data, transcript: text }); }
-      catch (e) { toast(errMsg(e), 'bad'); setPhase(linesRef.current.length ? 'review' : 'idle'); }
+      try { const { data } = await opsAPI.parseUsage(text, kind); merge({ ...data, transcript: text }); }
+      catch (e) {
+        if (isOffline(e)) { try { await keep({ stage: 'voice', text }); return; } catch { /* storage blocked: fall through to the message */ } }
+        toast(errMsg(e), 'bad'); setPhase(linesRef.current.length ? 'review' : 'idle'); }
     };
     recRef.current = rec;
     window.speechSynthesis?.cancel();
@@ -167,44 +180,124 @@ export default function VoiceEntry({ meal, setMeal }) {
     else toast(t('voice.noMic'), 'bad');
   };
 
-  const reset = () => { setLines([]); setProblems([]); setHeard(''); setPhase('idle'); window.speechSynthesis?.cancel(); };
-  const change = (i, delta) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, qtyUsed: Math.max(stepFor(l), round(l.qtyUsed + delta)) } : l)));
-  const remove = (i) => setLines((ls) => { const n = ls.filter((_, j) => j !== i); if (!n.length) setPhase('idle'); return n; });
+  const reset = () => {
+    if (loadedRef.current) queueRemove(loadedRef.current).catch(() => {});
+    loadedRef.current = null; entryIdRef.current = null;
+    setRecordedAt(null); setLines([]); setProblems([]); setHeard(''); setPhase('idle'); window.speechSynthesis?.cancel();
+  };
+  const addItem = (it) => {
+    const line = { item: it._id, name: it.name, nameTelugu: it.nameTelugu, category: it.category, uom: it.uom, available: it.quantity };
+    const cur = linesRef.current.find((l) => l.item === it._id);
+    if (cur) change(linesRef.current.indexOf(cur), 1);
+    else setLines((ls) => [...ls, { ...line, qtyUsed: 1 }]);
+    say(itemName(line)); setPhase('review');
+  };
+  const fillFromLast = () => { setLines(lastLines); setPhase('review'); readBack(lastLines, []); };
+  const change = (i, dir) => setLines((ls) => ls.map((l, j) => {
+    if (j !== i) return l;
+    const step = isOrder ? orderStep(l, dir) : stepFor(l);
+    return { ...l, qtyUsed: Math.max(Math.min(step, stepFor(l)), round((Number(l.qtyUsed) || 0) + dir * step)) };
+  }));
+  const setQty = (i, v) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, qtyUsed: v === '' ? '' : Math.max(0, Number(v)) } : l)));
+  const remove = (i) => setLines((ls) => { const n = ls.filter((_, j) => j !== i); if (!n.length) setTimeout(reset); return n; });
   const pickMeal = (m) => { setMeal(m); say(t(`meal.${m}`)); };
 
   const save = async () => {
     setPhase('saving');
+    entryIdRef.current = entryIdRef.current || newId();
+    const payload = isOrder
+      ? { clientId: entryIdRef.current, neededFor, lines: lines.map((l) => ({ item: l.item, qty: l.qtyUsed })) }
+      : { clientId: entryIdRef.current, mealType: meal, date: recordedAt || undefined, itemsUsed: lines.map((l) => ({ item: l.item, qtyUsed: l.qtyUsed })), particulars: 'Quick entry (voice)' };
     try {
-      await messAPI.logConsumption({ mealType: meal, itemsUsed: lines.map((l) => ({ item: l.item, qtyUsed: l.qtyUsed })), particulars: 'Quick entry (voice)' });
+      if (isOrder) await ordersAPI.request(payload); else await messAPI.logConsumption(payload);
       beep(660, 90); setTimeout(() => beep(990, 140), 110);
-      say(t('voice.saved'));
+      say(t(isOrder ? 'req.sent' : 'voice.saved'));
       setPhase('done');
       setTimeout(reset, 2500);
-    } catch (e) { toast(errMsg(e), 'bad'); say(t('voice.nothing')); setPhase('review'); }
+      onSaved?.();
+    } catch (e) {
+      if (isOffline(e)) {
+        try {
+          await keep({ id: entryIdRef.current, stage: 'confirmed', payload: isOrder ? payload : { ...payload, date: recordedAt || new Date().toISOString() } });
+          if (loadedRef.current) await queueRemove(loadedRef.current);
+          loadedRef.current = null; entryIdRef.current = null;
+          setRecordedAt(null); setLines([]); setProblems([]); setHeard('');
+          return;
+        } catch (err) { console.error('could not keep entry:', err); }
+      }
+      toast(errMsg(e), 'bad'); setPhase('review');
+    }
   };
 
   const recording = phase === 'recording';
   const busy = phase === 'thinking' || phase === 'saving';
-  const short = lines.some((l) => l.qtyUsed > l.available);
+  const isShort = (l) => !isOrder && l.qtyUsed > l.available;
+  const short = lines.some((l) => isShort(l) || !(l.qtyUsed > 0));
+  const waiting = queue.filter((e) => !e.error && !e.result).length;
+  const failed = queue.filter((e) => e.error);
 
+  // After 'kept' go back to what was on screen (or a fresh start)
+  useEffect(() => {
+    if (phase !== 'kept') return undefined;
+    const id = setTimeout(() => setPhase(linesRef.current.length ? 'review' : 'idle'), 3500);
+    return () => clearTimeout(id);
+  }, [phase]);
+
+  if (phase === 'kept') {
+    return (
+      <div className="qv-done qv-kept" role="status">
+        <div className="qv-done-circle"><Icon name="download" size={84} stroke={2} /></div>
+        <div className="qv-done-text">{t('kept.saved')}</div>
+      </div>
+    );
+  }
   if (phase === 'done') {
     return (
       <div className="qv-done" role="status">
         <div className="qv-done-circle"><Icon name="check" size={84} stroke={3} /></div>
-        <div className="qv-done-text">{t('voice.saved')}</div>
+        <div className="qv-done-text">{t(isOrder ? 'req.sent' : 'voice.saved')}</div>
       </div>
     );
   }
 
   return (
     <div className="qv">
-      <div className="qv-meals" role="radiogroup" aria-label={t('quick.meal')}>
+      {waiting > 0 && (
+        <button type="button" className="qv-waiting" onClick={() => say(t('kept.saved'))}>
+          <Icon name="wifi" size={26} /><b>{waiting}</b><span>{t('kept.waiting')}</span>
+        </button>
+      )}
+      {failed.map((e) => (
+        <div key={e.id} className="qv-waiting bad" role="alert">
+          <Icon name="alert" size={26} /><span><b>{t('kept.failed')}</b> · {fmtTimeIST(e.createdAt)}<br />{e.error}</span>
+          <button type="button" className="ui-btn" onClick={() => queueRetry(e.id, user.id)}><Icon name="refresh" size={18} />{t('kept.retry')}</button>
+          <button type="button" className="qv-remove" onClick={() => queueRemove(e.id)} aria-label={t('common.cancel')}><Icon name="x" size={22} stroke={2.6} /></button>
+        </div>
+      ))}
+      {isOrder && !recording && phase !== 'thinking' && (
+        <>
+          {lastLines.length > 0 && !lines.length && <button type="button" className="qv-same" onClick={fillFromLast}><Icon name="refresh" size={30} />{t('req.same')}</button>}
+          <div className="qv-tiles">
+            {items.map((it) => {
+              const on = lines.find((l) => l.item === it._id);
+              return (
+                <button key={it._id} type="button" className={`qv-tile ${on ? 'on' : ''}`} onClick={() => addItem(it)} disabled={busy}>
+                  <span className="qv-tile-pic" aria-hidden>{pictureOf(it)}</span><span>{itemName(it)}</span>
+                  {on && <b className="qv-tile-qty">{fmtQty(on.qtyUsed)}</b>}
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+      {recordedAt && lines.length > 0 && <div className="qv-waiting ok"><Icon name="clock" size={22} /><span>{t('kept.recorded')} <b>{fmtTimeIST(recordedAt)}</b></span></div>}
+      {!isOrder && <div className="qv-meals" role="radiogroup" aria-label={t('quick.meal')}>
         {MEALS.map((m) => (
           <button key={m.value} type="button" role="radio" aria-checked={meal === m.value} className={`qv-meal ${meal === m.value ? 'on' : ''}`} onClick={() => pickMeal(m.value)}>
             <span className="qv-meal-emoji" aria-hidden>{m.emoji}</span><span>{t(`meal.${m.value}`)}</span>
           </button>
         ))}
-      </div>
+      </div>}
 
       {lines.length === 0 || recording || phase === 'thinking' ? (
         <div className="qv-stage">
@@ -213,7 +306,7 @@ export default function VoiceEntry({ meal, setMeal }) {
             {phase === 'thinking' ? <span className="qv-spinner" /> : recording ? <span className="qv-stop" /> : <Icon name="mic" size={72} stroke={2} />}
           </button>
           <div className="qv-stage-label">{phase === 'thinking' ? t('voice.thinking') : recording ? `${t('voice.tapStop')} · 0:${String(seconds).padStart(2, '0')}` : t('voice.tap')}</div>
-          {!recording && phase !== 'thinking' && <div className="qv-hint">{t('voice.hint')}</div>}
+          {!recording && phase !== 'thinking' && <div className="qv-hint">{t(isOrder ? 'req.hint' : 'voice.hint')}</div>}
         </div>
       ) : null}
 
@@ -221,19 +314,21 @@ export default function VoiceEntry({ meal, setMeal }) {
         <>
           <div className="qv-cards">
             {lines.map((l, i) => (
-              <div key={String(l.item)} className={`qv-card ${l.qtyUsed > l.available ? 'short' : ''}`}>
+              <div key={String(l.item)} className={`qv-card ${isShort(l) ? 'short' : ''}`}>
                 <button type="button" className="qv-card-pic" onClick={() => say(`${itemName(l)}, ${fmtQty(l.qtyUsed)} ${unitWord(l)}`)} aria-label={t('voice.listen')}>
-                  <span aria-hidden>{CATEGORY_EMOJI[l.category] || '📦'}</span><span className="qv-card-speaker">🔊</span>
+                  <span aria-hidden>{pictureOf(l)}</span><span className="qv-card-speaker">🔊</span>
                 </button>
                 <div className="qv-card-main">
                   <div className="qv-card-name">{itemName(l)}</div>
                   {lang === 'te' && l.nameTelugu && <div className="qv-card-sub">{l.name}</div>}
-                  {l.qtyUsed > l.available && <div className="qv-card-warn">⚠️ {t('voice.low')} ({fmtQty(l.available)})</div>}
+                  {isShort(l) && <div className="qv-card-warn">⚠️ {t('voice.low')} ({fmtQty(l.available)})</div>}
                 </div>
                 <div className="qv-qty">
-                  <button type="button" className="qv-step" onClick={() => change(i, -stepFor(l))} aria-label="−">−</button>
-                  <div className="qv-qty-val"><span className="qv-qty-num">{fmtQty(l.qtyUsed)}</span><span className="qv-qty-unit">{unitWord(l)}</span></div>
-                  <button type="button" className="qv-step" onClick={() => change(i, stepFor(l))} aria-label="+">+</button>
+                  <button type="button" className="qv-step" onClick={() => change(i, -1)} aria-label="−">−</button>
+                  <div className="qv-qty-val">{isOrder
+                    ? <input className="qv-qty-num" type="number" inputMode="decimal" min="0" step="any" value={l.qtyUsed} onChange={(e) => setQty(i, e.target.value)} aria-label={itemName(l)} />
+                    : <span className="qv-qty-num">{fmtQty(l.qtyUsed)}</span>}<span className="qv-qty-unit">{unitWord(l)}</span></div>
+                  <button type="button" className="qv-step" onClick={() => change(i, 1)} aria-label="+">+</button>
                 </div>
                 <button type="button" className="qv-remove" onClick={() => remove(i)} aria-label={t('common.cancel')}><Icon name="x" size={26} stroke={2.6} /></button>
               </div>
@@ -248,7 +343,7 @@ export default function VoiceEntry({ meal, setMeal }) {
               <Icon name="mic" size={34} stroke={2.2} /><span>{t('voice.more')}</span>
             </button>
             <button type="button" className={`qv-btn qv-btn-ok ${short ? 'warn' : ''}`} onClick={save} disabled={busy || short} aria-label={t('voice.ok')}>
-              {phase === 'saving' ? <span className="qv-spinner small" /> : <Icon name="check" size={40} stroke={3} />}<span>{t('voice.ok')}</span>
+              {phase === 'saving' ? <span className="qv-spinner small" /> : <Icon name={isOrder ? 'send' : 'check'} size={40} stroke={isOrder ? 2.2 : 3} />}<span>{t(isOrder ? 'req.send' : 'voice.ok')}</span>
             </button>
           </div>
         </>
