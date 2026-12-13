@@ -36,7 +36,7 @@ const dict = {
     'voice.mode.voice': 'Speak', 'voice.mode.type': 'Type', 'voice.tap': 'Tap and speak', 'voice.tapStop': 'Tap to stop', 'voice.thinking': 'Understanding…',
     'voice.hint': 'Say the item and how much. Example: "rice forty kilos, oil five litres"', 'voice.ok': 'Save', 'voice.more': 'Say more', 'voice.again': 'Start over',
     'voice.heard': 'Heard', 'voice.unclear': 'Did not understand', 'voice.sayAgain': 'Please say these again', 'voice.nothing': 'Nothing understood. Please speak again, slowly.',
-    'voice.saved': 'Saved', 'voice.confirm': 'Is this right?', 'voice.low': 'Not enough in stock', 'voice.noMic': 'Microphone is blocked. Allow the microphone for this site.',
+    'voice.saved': 'Saved', 'voice.confirm': 'Is this right?', 'voice.low': 'Not enough in stock', 'voice.noMic': 'Microphone is blocked. Tap the icon beside the web address, then allow Microphone.', 'voice.micMissing': 'Could not use the microphone. Check that one is connected and no other app is using it.',
     'voice.fallback': 'Server voice is off. Using phone speech instead, tap again.', 'voice.listen': 'Listen',
     'uom.Kg': 'kg', 'uom.Litre': 'litre', 'uom.Pack': 'packet', 'uom.Bag': 'bag', 'uom.Nos': 'pieces',
     'lang.switch': 'తెలుగు'
@@ -74,7 +74,7 @@ const dict = {
     'voice.mode.voice': 'మాట్లాడండి', 'voice.mode.type': 'టైప్', 'voice.tap': 'నొక్కి చెప్పండి', 'voice.tapStop': 'ఆపడానికి నొక్కండి', 'voice.thinking': 'అర్థం చేసుకుంటున్నాను…',
     'voice.hint': 'సరుకు పేరు, ఎంత వాడారో చెప్పండి. ఉదా: "బియ్యం నలభై కిలోలు, నూనె ఐదు లీటర్లు"', 'voice.ok': 'సరే', 'voice.more': 'ఇంకా చెప్పండి', 'voice.again': 'మళ్ళీ మొదలు',
     'voice.heard': 'విన్నది', 'voice.unclear': 'అర్థం కాలేదు', 'voice.sayAgain': 'దయచేసి వీటిని మళ్ళీ చెప్పండి', 'voice.nothing': 'ఏమీ అర్థం కాలేదు. నెమ్మదిగా మళ్ళీ చెప్పండి.',
-    'voice.saved': 'నమోదు అయింది', 'voice.confirm': 'ఇది సరైనదేనా?', 'voice.low': 'స్టాక్ సరిపోదు', 'voice.noMic': 'మైక్ అనుమతి లేదు. ఈ సైట్‌కు మైక్ అనుమతించండి.',
+    'voice.saved': 'నమోదు అయింది', 'voice.confirm': 'ఇది సరైనదేనా?', 'voice.low': 'స్టాక్ సరిపోదు', 'voice.noMic': 'మైక్ బ్లాక్ అయింది. వెబ్ అడ్రస్ పక్కన ఉన్న గుర్తును నొక్కి, మైక్రోఫోన్‌కు అనుమతి ఇవ్వండి.', 'voice.micMissing': 'మైక్ పని చేయడం లేదు. మైక్ ఉందో లేదో, వేరే యాప్ వాడుతోందో చూడండి.',
     'voice.fallback': 'సర్వర్ వాయిస్ లేదు. ఫోన్ వాయిస్ వాడుతున్నాం, మళ్ళీ నొక్కండి.', 'voice.listen': 'వినండి',
     'uom.Kg': 'కిలోలు', 'uom.Litre': 'లీటర్లు', 'uom.Pack': 'ప్యాకెట్లు', 'uom.Bag': 'బస్తాలు', 'uom.Nos': 'ముక్కలు',
     'lang.switch': 'English'

@@ -154,7 +154,7 @@ export function ToastProvider({ children }) {
   const idRef = useRef(0);
   const push = useCallback((message, tone = 'ok') => {
     const id = ++idRef.current;
-    setItems((x) => [...x, { id, message, tone }]);
+    setItems((x) => [...x.filter((i) => i.message !== message), { id, message, tone }]); // a repeat replaces the old one, never stacks
     setTimeout(() => setItems((x) => x.filter((i) => i.id !== id)), tone === 'bad' ? 6000 : 3500);
   }, []);
   return (

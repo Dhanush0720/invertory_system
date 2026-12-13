@@ -110,10 +110,13 @@ export default function VoiceEntry({ meal, setMeal }) {
     }
   };
 
+  // Shown and spoken: kitchen staff may not be able to read it
+  const micFailed = (key) => { toast(t(key), 'bad'); say(t(key)); };
+
   const startServerRecording = async () => {
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } }); }
-    catch { toast(t('voice.noMic'), 'bad'); return; }
+    catch (e) { micFailed(e.name === 'NotAllowedError' ? 'voice.noMic' : 'voice.micMissing'); return; }
     streamRef.current = stream;
     const mime = pickMime();
     const rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : undefined);
@@ -140,7 +143,7 @@ export default function VoiceEntry({ meal, setMeal }) {
     rec.interimResults = false; rec.continuous = true; rec.maxAlternatives = 1;
     const said = [];
     rec.onresult = (e) => { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) said.push(e.results[i][0].transcript); };
-    rec.onerror = (e) => { if (e.error === 'not-allowed') toast(t('voice.noMic'), 'bad'); };
+    rec.onerror = (e) => { if (e.error === 'not-allowed') micFailed('voice.noMic'); else if (e.error === 'audio-capture') micFailed('voice.micMissing'); };
     rec.onend = async () => {
       clearInterval(timerRef.current); beep(520);
       const text = said.join(', ').trim();
