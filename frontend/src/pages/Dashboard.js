@@ -10,6 +10,8 @@ import {
 import AskNirvahana from '../components/AskJarvis';
 import { Link } from 'react-router-dom';
 import { Icon } from '../components/ui';
+import BarList from '../components/BarList';
+import { useIsPhone } from '../hooks/useIsPhone';
 // jsPDF is dynamically imported on-demand for performance (saves ~400KB from initial bundle)
 
 const PALETTE = ['#f97316','#3b82f6','#22c55e','#a855f7','#ec4899','#f59e0b','#06b6d4','#84cc16','#ef4444','#10b981'];
@@ -92,6 +94,7 @@ function StockBar({ purchased, distributed, remaining }) {
 }
 
 export default function Dashboard() {
+  const isPhone = useIsPhone();
   const [stats, setStats]       = useState(null);
   const [allItems, setAllItems] = useState([]);
   const [forecast, setForecast] = useState(null);
@@ -443,8 +446,8 @@ export default function Dashboard() {
               <p style={{ fontSize: 12, color: 'var(--text2)', marginTop: 3 }}>Total spend breakdown by category and individual items</p>
             </div>
             {/* Tab switcher */}
-            <div style={{ display: 'flex', background: 'var(--surface2)', borderRadius: 10, padding: 3, gap: 3, overflowX: 'auto' }}>
-              {[['overview','By Category'],['items','By Item'],['trend','Monthly Trend'],['department','By Department']].map(([k, l]) => (
+            <div className="dash-tabs" style={{ display: 'flex', background: 'var(--surface2)', borderRadius: 10, padding: 3, gap: 3, overflowX: 'auto' }}>
+              {(isPhone ? [['overview','Category'],['items','Item'],['trend','Trend'],['department','Department']] : [['overview','By Category'],['items','By Item'],['trend','Monthly Trend'],['department','By Department']]).map(([k, l]) => (
                 <button
                   key={k}
                   onClick={() => setActiveTab(k)}
@@ -466,8 +469,11 @@ export default function Dashboard() {
               <div className="dashboard-chart-row" style={{ gap: 24, alignItems: 'start' }}>
                 {/* Bar chart */}
                 <div>
-                  <p style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 12 }}>Purchase amount (₹) per segment — click a bar to drill down</p>
-                  <ResponsiveContainer width="100%" height={320}>
+                  <p style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 12 }}>Purchase amount (₹) per segment — {isPhone ? 'tap' : 'click'} a bar to drill down</p>
+                  {isPhone ? (
+<BarList label="Purchase amount per segment" rows={segCostData.map((d, i) => ({ label: d.fullName || d.category, value: d.totalCost, display: fmtFull(d.totalCost), color: PALETTE[i % PALETTE.length], onClick: () => setSelectedCategory(d.fullName || d.category) })).sort((x, y) => y.value - x.value)} />
+) : (
+<ResponsiveContainer width="100%" height={320}>
                     <BarChart data={segCostData} margin={{ top: 4, right: 8, bottom: 60, left: 16 }}
                       onClick={e => e?.activeLabel && setSelectedCategory(e.activePayload?.[0]?.payload?.fullName)}>
                       <XAxis dataKey="category" tick={{ fill: 'var(--text3)', fontSize: 10 }} angle={-40} textAnchor="end" interval={0} />
@@ -478,6 +484,7 @@ export default function Dashboard() {
                       </Bar>
                     </BarChart>
                   </ResponsiveContainer>
+)}
                 </div>
                 {/* Pie chart */}
                 <div>
@@ -640,7 +647,10 @@ export default function Dashboard() {
               <p style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 16 }}>Top 25 items by purchase amount (₹)</p>
               <div className="grid-2-mobile-stack">
                 {/* Horizontal bar chart */}
-                <ResponsiveContainer width="100%" height={420}>
+                {isPhone ? (
+<BarList label="Top items by purchase amount" rows={itemCostData.map((d, i) => ({ label: d.fullName, value: d.totalCost, display: fmtFull(d.totalCost), color: PALETTE[i % PALETTE.length] }))} />
+) : (
+<ResponsiveContainer width="100%" height={420}>
                   <BarChart data={itemCostData} layout="vertical" margin={{ top: 4, right: 16, bottom: 4, left: 10 }}>
                     <XAxis type="number" tickFormatter={fmt} tick={{ fill: 'var(--text3)', fontSize: 10 }} />
                     <YAxis type="category" dataKey="name" tick={{ fill: 'var(--text3)', fontSize: 10 }} width={130} />
@@ -650,6 +660,7 @@ export default function Dashboard() {
                     </Bar>
                   </BarChart>
                 </ResponsiveContainer>
+)}
 
                 {/* Table */}
                 <div style={{ overflowY: 'auto', maxHeight: 420 }}>
@@ -687,11 +698,11 @@ export default function Dashboard() {
               {monthlyData.length === 0 ? (
                 <div className="empty-state" style={{ padding: 40 }}>No date data available yet</div>
               ) : (
-                <ResponsiveContainer width="100%" height={300}>
-                  <LineChart data={monthlyData} margin={{ top: 4, right: 24, bottom: 4, left: 16 }}>
+                <ResponsiveContainer width="100%" height={isPhone ? 240 : 300}>
+                  <LineChart data={monthlyData} margin={isPhone ? { top: 8, right: 18, bottom: 0, left: 0 } : { top: 4, right: 24, bottom: 4, left: 16 }}>
                     <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
-                    <XAxis dataKey="month" tick={{ fill: 'var(--text3)', fontSize: 11 }} />
-                    <YAxis tickFormatter={fmt} tick={{ fill: 'var(--text3)', fontSize: 11 }} width={64} />
+                    <XAxis dataKey="month" tick={{ fill: 'var(--text3)', fontSize: 11 }} tickMargin={6} minTickGap={8} />
+                    <YAxis tickFormatter={fmt} tick={{ fill: 'var(--text3)', fontSize: 11 }} width={isPhone ? 50 : 64} />
                     <Tooltip content={<CurrencyTooltip />} />
                     <Line type="monotone" dataKey="totalCost" name="Purchase Amount" stroke="var(--accent)" strokeWidth={2.5} dot={{ fill: 'var(--accent)', r: 4 }} activeDot={{ r: 6 }} />
                   </LineChart>
@@ -710,7 +721,10 @@ export default function Dashboard() {
                 <div className="dashboard-chart-row" style={{ gap: 24, alignItems: 'start' }}>
                   {/* Bar chart for department quantities */}
                   <div>
-                    <ResponsiveContainer width="100%" height={320}>
+                    {isPhone ? (
+<BarList label="Units distributed per department" rows={stats.departmentBreakdown.slice(0, 15).map((d, i) => ({ label: d.department, value: d.quantityDistributed, display: Number(d.quantityDistributed || 0).toLocaleString('en-IN'), color: PALETTE[i % PALETTE.length], onClick: () => setSelectedDepartment(d.department) }))} />
+) : (
+<ResponsiveContainer width="100%" height={320}>
                       <BarChart data={stats.departmentBreakdown.slice(0, 15)} margin={{ top: 4, right: 8, bottom: 80, left: 16 }}
                         onClick={e => e?.activeLabel && setSelectedDepartment(e.activePayload?.[0]?.payload?.department)}>
                         <XAxis dataKey="department" tick={{ fill: 'var(--text3)', fontSize: 10 }} angle={-40} textAnchor="end" interval={0} />
@@ -721,6 +735,7 @@ export default function Dashboard() {
                         </Bar>
                       </BarChart>
                     </ResponsiveContainer>
+)}
                   </div>
                   {/* Pie chart for department estimated value */}
                   <div>
@@ -906,7 +921,10 @@ export default function Dashboard() {
                         {/* Top Items Bar Chart */}
                         <div>
                           <p style={{ fontSize: 12, fontWeight: 600, color: 'var(--text2)', marginBottom: 10 }}>Top items by purchase cost (₹)</p>
-                          <ResponsiveContainer width="100%" height={320}>
+                          {isPhone ? (
+<BarList label="Top items by purchase cost" rows={drillData.slice(0, 10).map((d) => ({ label: d.itemName, value: d.totalCost, display: fmtFull(d.totalCost) }))} />
+) : (
+<ResponsiveContainer width="100%" height={Math.min(320, 60 + drillData.slice(0, 10).length * 44)}>
                             <BarChart data={drillData.slice(0, 10)} layout="vertical" margin={{ top: 4, right: 12, bottom: 4, left: 10 }}>
                               <XAxis type="number" tickFormatter={fmt} tick={{ fill: 'var(--text3)', fontSize: 10 }} />
                               <YAxis type="category" dataKey="itemName"
@@ -916,6 +934,7 @@ export default function Dashboard() {
                               <Bar dataKey="totalCost" name="Purchase Amount" fill="var(--accent)" radius={[0,4,4,0]} maxBarSize={20} />
                             </BarChart>
                           </ResponsiveContainer>
+)}
                         </div>
 
                         {/* Items Breakdown Table */}
@@ -1050,7 +1069,10 @@ export default function Dashboard() {
                       {/* Bar chart */}
                       <div>
                         <p style={{ fontSize: 12, fontWeight: 600, color: 'var(--text2)', marginBottom: 10 }}>Top items consumed (units)</p>
-                        <ResponsiveContainer width="100%" height={320}>
+                        {isPhone ? (
+<BarList label="Top items consumed" rows={deptData.topItems.slice(0, 12).map((d) => ({ label: d.name, value: d.qty, display: Number(d.qty || 0).toLocaleString('en-IN'), color: '#f97316' }))} />
+) : (
+<ResponsiveContainer width="100%" height={Math.min(320, 60 + deptData.topItems.slice(0, 12).length * 44)}>
                           <BarChart data={deptData.topItems.slice(0, 12)} layout="vertical" margin={{ top: 4, right: 12, bottom: 4, left: 10 }}>
                             <XAxis type="number" tick={{ fill: 'var(--text3)', fontSize: 10 }} />
                             <YAxis type="category" dataKey="name"
@@ -1060,6 +1082,7 @@ export default function Dashboard() {
                             <Bar dataKey="qty" name="Units Consumed" fill="#f97316" radius={[0,4,4,0]} maxBarSize={20} />
                           </BarChart>
                         </ResponsiveContainer>
+)}
                       </div>
 
                       {/* Table */}

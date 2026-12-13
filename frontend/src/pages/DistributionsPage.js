@@ -9,6 +9,8 @@ import autoTable from 'jspdf-autotable';
 import { COLLEGE_NAME } from '../config/logo';
 import { Icon } from '../components/ui';
 import DistributionDetail from '../components/DistributionDetail';
+import BarList from '../components/BarList';
+import { useIsPhone } from '../hooks/useIsPhone';
 
 const PALETTE = ['#f97316','#3b82f6','#22c55e','#a855f7','#ec4899','#f59e0b','#06b6d4','#84cc16','#ef4444','#10b981'];
 
@@ -23,6 +25,7 @@ const fmtQty = (n) => {
 export default function DistributionsPage() {
   const { user } = useAuth();
   const [distributions, setDistributions] = useState([]);
+  const isPhone = useIsPhone();
   const [openDist, setOpenDist] = useState(null); // the distribution whose details are showing
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -241,6 +244,9 @@ export default function DistributionsPage() {
       {!loading && distributions.length > 0 && (
         <div className="card" style={{ marginBottom: 24, padding: '20px 24px' }}>
           <h3 className="heading" style={{ fontSize: 16, marginBottom: 16 }}><Icon name="chart" size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />Department Distribution Quantities</h3>
+          {isPhone ? (
+            <BarList label="Units distributed per department" rows={deptData.map((d, i) => ({ label: d.name, value: d.quantity, display: Number(d.quantity || 0).toLocaleString('en-IN'), color: PALETTE[i % PALETTE.length] }))} />
+          ) : (
           <div style={{ width: '100%', height: 280 }}>
             <ResponsiveContainer>
               <BarChart data={deptData} margin={{ top: 10, right: 16, left: 16, bottom: 40 }}>
@@ -259,6 +265,7 @@ export default function DistributionsPage() {
               </BarChart>
             </ResponsiveContainer>
           </div>
+          )}
         </div>
       )}
 
