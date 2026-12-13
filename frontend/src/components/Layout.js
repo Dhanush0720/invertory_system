@@ -158,12 +158,12 @@ export default function Layout() {
       {mobileMenuOpen && <div className="sidebar-overlay" onClick={() => setMobileMenuOpen(false)} />}
       <aside className={`sidebar ${mobileMenuOpen ? 'sidebar-open' : ''}`}>
         <div className="sidebar-logo">
-          <div className="sidebar-brand" style={{ justifyContent: collapsed ? 'center' : 'flex-start' }}>
+          {/* The logo opens and closes the menu (on phones it closes the drawer) */}
+          <button type="button" className="sidebar-brand" onClick={() => (isMobile ? setMobileMenuOpen(false) : setSidebarCollapsed(!sidebarCollapsed))}
+            aria-expanded={!collapsed} aria-label={collapsed ? 'Open menu' : 'Close menu'} title={collapsed ? 'Open menu' : 'Close menu'}>
             <img src={LOGO_PATH} alt="" />
-            {!collapsed && <div style={{ flex: 1, minWidth: 0 }}><b>{COLLEGE_NAME}</b><small>{COLLEGE_SUB}</small></div>}
-            {!collapsed && <button className="icon-btn collapse-toggle-btn desktop-only" onClick={() => setSidebarCollapsed(true)} title="Collapse sidebar" aria-label="Collapse sidebar"><Icon name="chevL" size={16} /></button>}
-          </div>
-          {collapsed && <button className="icon-btn collapse-toggle-btn" onClick={() => setSidebarCollapsed(false)} title="Expand sidebar" aria-label="Expand sidebar" style={{ margin: '8px auto 0' }}><Icon name="chevR" size={16} /></button>}
+            {!collapsed && <span><b>{COLLEGE_NAME}</b><small>{COLLEGE_SUB}</small></span>}
+          </button>
           {canSwitch && !collapsed && <AreaSwitch side={side} onPick={switchTo} t={t} />}
         </div>
 
@@ -172,9 +172,9 @@ export default function Layout() {
             <div key={g.group}>
               <div className="nav-label">{t(g.group)}</div>
               {g.items.map((i) => (
-                <NavLink key={i.to} to={i.to} end={i.end} className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`} title={collapsed ? t(i.key) : undefined}>
+                <NavLink key={i.to} to={i.to} end={i.end} className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`} title={collapsed ? t(i.key) : undefined} aria-label={collapsed ? t(i.key) : undefined}>
                   <span className="icon"><Icon name={i.icon} size={18} /></span>
-                  <span>{t(i.key)}</span>
+                  <span className="nav-text">{t(i.key)}</span>
                   {i.badge && badgeOf(i) > 0 && <span className="nav-badge">{badgeOf(i) > 99 ? '99+' : badgeOf(i)}</span>}
                 </NavLink>
               ))}
