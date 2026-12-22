@@ -24,6 +24,7 @@ module.exports = {
   openwa: {
     url: process.env.OPENWA_URL || 'http://localhost:2785',
     apiKey: process.env.OPENWA_API_KEY || '',
-    sessionId: process.env.OPENWA_SESSION_ID || ''
+    sessionId: process.env.OPENWA_SESSION_ID || '',
+    webhookSecret: process.env.OPENWA_WEBHOOK_SECRET || '' // signs incoming-message deliveries (POST /api/whatsapp/openwa)
   }
 };

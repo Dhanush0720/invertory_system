@@ -155,6 +155,9 @@ function validateRequiredEnv() {
   if (process.env.NODE_ENV === 'production' && process.env.WA_TOKEN && !process.env.WA_APP_SECRET) {
     console.warn('WARNING: WA_APP_SECRET is not set, so incoming WhatsApp webhooks will be rejected (they cannot be verified).');
   }
+  if (process.env.NODE_ENV === 'production' && process.env.OPENWA_API_KEY && !process.env.OPENWA_WEBHOOK_SECRET) {
+    console.warn('WARNING: OPENWA_WEBHOOK_SECRET is not set, so incoming messages from OpenWA will be rejected (they cannot be verified).');
+  }
 }
 
 async function seedAdmin() {

@@ -134,7 +134,13 @@ async function handleMessage(msg, contactName) {
   let kind = 'text';
   if (msg.type === 'audio') {
     kind = 'voice';
-    try { const { buffer, mime } = await downloadMedia(msg.audio.id); text = await transcribeAudio(buffer, mime); } catch (e) { console.error('voice failed:', e.message); }
+    try {
+      // OpenWA sends the voice note inline (base64); the Cloud API only sends an id to download.
+      const { buffer, mime } = msg.audio.data
+        ? { buffer: Buffer.from(msg.audio.data, 'base64'), mime: msg.audio.mime_type || 'audio/ogg' }
+        : await downloadMedia(msg.audio.id);
+      text = await transcribeAudio(buffer, mime);
+    } catch (e) { console.error('voice failed:', e.message); }
     if (!text) { await stash({ fromPhone: from, fromName: who, kind, body: '[voice note, could not transcribe]' }); return reply(from, tr(lang, 'voiceFail')); }
   }
   text = (text || '').trim();
