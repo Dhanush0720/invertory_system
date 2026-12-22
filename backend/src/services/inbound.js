@@ -12,6 +12,7 @@ const { parseUsageText, parseWithGemini, transcribeAudio } = require('./parser')
 const { applyConsumption } = require('./consumption');
 const { checkIn, requestLeave } = require('./attendance');
 const orders = require('./orders');
+const { handleOrderList, orderText } = require('./orderList');
 const { sendDigest } = require('./digest');
 const { minutesNow, isWorkHours } = require('./time');
 
@@ -28,7 +29,7 @@ const STR = {
     undoNone: () => 'No recent entry from you to undo (only the last 30 minutes can be undone).',
     voiceFail: () => 'I could not understand that voice note. Please type it, e.g. "rice 40kg, oil 5L".',
     unknown: () => 'This number is not registered. Please ask the manager to add you.',
-    help: () => 'Send:\n• *IN* to check in\n• *rice 40kg, oil 5L* to log kitchen usage\n• *LEAVE tomorrow reason*\n• *STOCK rice* to see stock\n• *UNDO* to cancel your last entry\n• *URGENT ...* for emergencies'
+    help: () => 'Send:\n• *IN* to check in\n• *rice 40kg, oil 5L* to log kitchen usage\n• *LEAVE tomorrow reason*\n• *STOCK rice* to see stock\n• *UNDO* to cancel your last entry\n• *URGENT ...* for emergencies\n• *ORDER tomato 10kg, milk 20L*, or a photo of the written list, to order tomorrow\'s vegetables and dairy'
   },
   te: {
     checkin: ({ time }) => `✅ హాజరు నమోదు అయింది (${time}). శుభ దినం.`,
@@ -42,7 +43,7 @@ const STR = {
     undoNone: () => 'రద్దు చేయడానికి గత 30 నిమిషాల్లో మీ నమోదు ఏదీ లేదు.',
     voiceFail: () => 'వాయిస్ నోట్ అర్థం కాలేదు. దయచేసి టైప్ చేయండి, ఉదా: "rice 40kg, oil 5L".',
     unknown: () => 'ఈ నంబర్ నమోదు కాలేదు. మేనేజర్‌ను సంప్రదించండి.',
-    help: () => 'పంపండి:\n• *IN* హాజరు కోసం\n• *rice 40kg, oil 5L* వాడకం నమోదు కోసం\n• *LEAVE రేపు కారణం*\n• *STOCK rice* స్టాక్ చూడటానికి\n• *UNDO* చివరి నమోదు రద్దు\n• *URGENT ...* అత్యవసరం'
+    help: () => 'పంపండి:\n• *IN* హాజరు కోసం\n• *rice 40kg, oil 5L* వాడకం నమోదు కోసం\n• *LEAVE రేపు కారణం*\n• *STOCK rice* స్టాక్ చూడటానికి\n• *UNDO* చివరి నమోదు రద్దు\n• *URGENT ...* అత్యవసరం\n• *ORDER టమాటా 10 కిలోలు, పాలు 20 లీటర్లు*, లేదా రాసిన జాబితా ఫోటో, రేపటి కూరగాయలు/పాల ఆర్డర్ కోసం'
   }
 };
 const tr = (lang, key, vars = {}) => (STR[lang] || STR.en)[key](vars);
@@ -130,6 +131,14 @@ async function handleMessage(msg, contactName) {
   const lang = staff?.language || 'en';
   const who = staff?.name || (manager ? 'Manager' : vendor?.name || contactName || from);
 
+  // A photo from staff is tomorrow's order list, usually handwritten in Telugu on paper.
+  if (msg.type === 'image') {
+    if (vendor && !staff && !manager) return; // suppliers send bills and photos; nothing to do with them here
+    if (!staff && !manager) return reply(from, tr('en', 'unknown'));
+    await stash({ fromPhone: from, fromName: who, kind: 'text', body: `[photo of an order list]${msg.image?.caption ? ` ${msg.image.caption}` : ''}` });
+    return reply(from, await handleOrderList({ who, lang, image: msg.image || {}, msgId: msg.id }));
+  }
+
   let text = msg.type === 'text' ? msg.text?.body : msg.type === 'button' ? msg.button?.text : msg.type === 'interactive' ? (msg.interactive?.button_reply?.title || msg.interactive?.list_reply?.title) : null;
   let kind = 'text';
   if (msg.type === 'audio') {
@@ -151,6 +160,10 @@ async function handleMessage(msg, contactName) {
   if (manager && await handleManagerCommand(from, text)) return;
   if (vendor && !staff && !manager) return handleVendorReply(from, vendor, text);
   if (!staff && !manager) { await stash({ fromPhone: from, fromName: who, kind, body: text }); return reply(from, tr('en', 'unknown')); }
+
+  // "ORDER tomato 10kg, milk 20L" (or ఆర్డర్ ...): tomorrow's vegetable and dairy list, straight to the manager.
+  const listText = orderText(text);
+  if (listText !== null) return reply(from, await handleOrderList({ who, lang, text: listText, msgId: msg.id }));
 
   if (first === 'help' || first === '?') return reply(from, tr(lang, 'help'));
   if (first === 'undo') return handleUndo(from, lang);

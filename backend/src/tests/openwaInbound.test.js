@@ -29,7 +29,7 @@ test('ignores other events, sessions, own, group and status messages, and unsupp
   assert.equal(fromOpenWA(delivery({ fromMe: true }), SID), null);
   assert.equal(fromOpenWA(delivery({ isGroup: true, from: '120363000000000000@g.us' }), SID), null);
   assert.equal(fromOpenWA(delivery({ isStatusBroadcast: true }), SID), null);
-  assert.equal(fromOpenWA(delivery({ type: 'image', body: 'photo' }), SID), null);
+  assert.equal(fromOpenWA(delivery({ type: 'sticker', body: '' }), SID), null);
   assert.equal(fromOpenWA(null, SID), null);
   assert.ok(fromOpenWA(delivery({}, { sessionId: 'any' }), ''), 'no session filter when none is configured');
 });

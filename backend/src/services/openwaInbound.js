@@ -34,6 +34,11 @@ function fromOpenWA(body, expectedSessionId) {
     // Voice notes up to 1 MB arrive inline as base64; a larger one has no data and gets the "please type it" reply.
     msg.type = 'audio';
     msg.audio = d.media && d.media.data ? { data: d.media.data, mime_type: d.media.mimetype } : {};
+  } else if (d.type === 'image') {
+    // A photo of a written order list. Up to 1 MB arrives inline; a larger one gets the "send it again" reply.
+    msg.type = 'image';
+    msg.image = d.media && d.media.data ? { data: d.media.data, mime_type: d.media.mimetype } : {};
+    if (d.body) msg.image.caption = String(d.body).slice(0, 300);
   } else if (d.button && d.button.text) {
     msg.type = 'button';
     msg.button = { text: d.button.text };
@@ -41,7 +46,7 @@ function fromOpenWA(body, expectedSessionId) {
     msg.type = 'text';
     msg.text = { body: String(d.body || '') };
   } else {
-    return null; // pictures, stickers, documents… are ignored, as on the Cloud API path
+    return null; // stickers, documents, videos… are ignored
   }
   const c = d.contact || {};
   return { msg, contactName: c.pushName || c.name || undefined };

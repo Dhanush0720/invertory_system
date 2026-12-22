@@ -48,7 +48,7 @@ async function createOrder({ vendorId, lines, note, userId }) {
  * waiting for the manager; nothing goes to a supplier until the manager approves it.
  * Items without a supplier are kept in an order of their own so nothing on the list is lost.
  */
-async function requestOrder({ lines, neededFor, user, clientKey }) {
+async function requestOrder({ lines, neededFor, user, clientKey, unread = [], via }) {
   const day = neededFor || addDays(todayStr(), 1);
   if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day))) throw new HttpError(400, 'Invalid delivery date');
   if (day < todayStr()) throw new HttpError(400, 'This list was for a day that has already passed');
@@ -72,8 +72,10 @@ async function requestOrder({ lines, neededFor, user, clientKey }) {
   }
   if (fresh.length) {
     const list = fresh.flatMap((o) => o.lines).map((l) => `• ${l.name}: ${fmt(l.qty)} ${l.uom}`).join('\n');
+    // Lines from a WhatsApp list that could not be ordered, so the manager can follow them up.
+    const missed = unread.length ? `\n\n⚠️ Could not be ordered:\n${unread.slice(0, 15).map((p) => `• ${p}`).join('\n')}` : '';
     // Urgent on purpose: these lists come in the evening and must be approved the same day, not in tomorrow's summary.
-    notifyManager(`🛒 ${user.name} sent the order list for ${niceDay(day)}:\n${list}\n\nOpen the app > Orders to check and send it.`, { urgent: true })
+    notifyManager(`🛒 ${user.name} sent the order list for ${niceDay(day)}${via ? ` (${via})` : ''}:\n${list}${missed}\n\nOpen the app > Orders to check and send it.`, { urgent: true })
       .catch((e) => console.error('order request notify failed:', e.message));
   }
   return result;
