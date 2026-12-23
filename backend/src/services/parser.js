@@ -2,6 +2,7 @@
 const { unitOf, norm, convertQty } = require('./matcher');
 const { wordsToDigits } = require('./spokenNumbers');
 const cfg = require('../config');
+const HttpError = require('./httpError');
 
 const TELUGU_DIGITS = { '౦': '0', '౧': '1', '౨': '2', '౩': '3', '౪': '4', '౫': '5', '౬': '6', '౭': '7', '౮': '8', '౯': '9' };
 const toAscii = (s) => s.replace(/[౦-౯]/g, (d) => TELUGU_DIGITS[d]);
@@ -116,6 +117,31 @@ async function transcribeAudio(buffer, mime) {
   }
 }
 
+// Picking items off a list needs little "thinking", which is most of the wait. Models that do not know the setting
+// answer 400 at once; that is remembered and they are asked without it. A slow answer is cut off, never waited for.
+const AI_WAIT_MS = Number(process.env.GEMINI_TIMEOUT_MS) || 25000;
+let quickThinking = true;
+async function askQuickly(parts) {
+  const { GoogleGenerativeAI } = require('@google/generative-ai');
+  const until = Date.now() + AI_WAIT_MS;
+  const ask = (extra) => new GoogleGenerativeAI(process.env.GEMINI_API_KEY)
+    .getGenerativeModel({ model: cfg.geminiModel, generationConfig: { responseMimeType: 'application/json', temperature: 0, ...extra } }, { timeout: Math.max(1000, until - Date.now()) })
+    .generateContent(parts);
+  if (quickThinking) {
+    try { return await ask({ thinkingConfig: { thinkingLevel: 'low' } }); } catch (e) {
+      if (e.status !== 400 || !/thinking/i.test(e.message)) throw e;
+      quickThinking = false;
+    }
+  }
+  return ask({});
+}
+// What went wrong, for a screen that can act on it (503 = voice is off, so the app uses the phone's own speech).
+function aiFailure(e) {
+  if (/abort/i.test(`${e.name} ${e.message}`)) return new HttpError(504, 'The voice service is slow right now. Please try again.');
+  if ([401, 403, 404, 429].includes(e.status) || /API[_ ]key/i.test(e.message)) return new HttpError(503, 'Voice understanding is not available on the server right now');
+  return new HttpError(502, 'Could not understand the recording. Please try again.');
+}
+
 /**
  * Stock-aware parse for Quick Entry voice. Gemini hears the audio (or reads the text) WITH the real stock list,
  * so it picks items by id instead of guessing spellings: much more accurate for spoken Telugu than
@@ -123,7 +149,7 @@ async function transcribeAudio(buffer, mime) {
  * no Gemini key is set (callers then fall back to the local parser).
  * The model output is untrusted: ids must exist in `items`, quantities are bounded, units are re-checked.
  */
-async function parseUsageWithStock({ text, audio, image, mime, forOrder = false }, items) {
+async function parseUsageWithStock({ text, audio, image, mime, forOrder = false, explain = false }, items) {
   if (!process.env.GEMINI_API_KEY || !items.length) return null;
   const ids = new Map(items.map((it, i) => [`i${i + 1}`, it]));
   const list = [...ids].map(([id, it]) => `${id} | ${it.name} | ${it.nameTelugu || '-'} | ${(it.aliases || []).join(', ') || '-'} | ${it.uom}`).join('\n');
@@ -139,11 +165,11 @@ Return ONLY JSON:
 {"transcript":"what was said, written in Telugu script exactly as heard","mealType":"BREAKFAST|LUNCH|SNACKS|DINNER|null","entries":[{"id":"i3","qty":40,"unit":"kg|g|l|ml|pack|bag|nos|"}],"unclear":["words for things said that are NOT in the stock list, or where the amount was not clear"]}
 Rules: use ONLY ids from the stock list. Never guess an amount: if no amount was said for an item, put it in "unclear". Leave unit "" if none was said. Ignore anything that is not ${forOrder ? 'an item to buy' : 'kitchen usage'}.`;
   try {
-    const { GoogleGenerativeAI } = require('@google/generative-ai');
-    const model = new GoogleGenerativeAI(process.env.GEMINI_API_KEY).getGenerativeModel({ model: cfg.geminiModel, generationConfig: { responseMimeType: 'application/json', temperature: 0 } });
+    const started = Date.now();
     const media = image || audio;
     const parts = media ? [{ inlineData: { data: media.toString('base64'), mimeType: String(mime || (image ? 'image/jpeg' : 'audio/webm')).split(';')[0] } }, { text: prompt }] : [prompt];
-    const out = JSON.parse((await model.generateContent(parts)).response.text());
+    const out = JSON.parse((await askQuickly(parts)).response.text());
+    console.log(`Voice/order understanding took ${((Date.now() - started) / 1000).toFixed(1)}s`);
     const lines = []; const problems = []; const seen = new Set();
     for (const e of (Array.isArray(out.entries) ? out.entries : []).slice(0, forOrder ? 40 : MAX_AI_ENTRIES)) { // a written order list can be long
       const it = ids.get(String(e?.id));
@@ -165,6 +191,7 @@ Rules: use ONLY ids from the stock list. Never guess an amount: if no amount was
     };
   } catch (e) {
     console.error('Stock-aware usage parse failed:', e.message);
+    if (explain) throw aiFailure(e);
     return null;
   }
 }

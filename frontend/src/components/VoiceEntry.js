@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { opsAPI, messAPI, ordersAPI } from '../api';
+import { opsAPI, messAPI, ordersAPI, wakeServer } from '../api';
 import { useLang } from '../i18n';
 import { useAuth } from '../context/AuthContext';
 import { useSpeaker } from '../hooks/useSpeaker';
@@ -49,6 +49,7 @@ export default function VoiceEntry({ meal, setMeal, kind = 'usage', items = [], 
   const toast = useToast();
   const say = useSpeaker(lang);
   const [phase, setPhase] = useState('idle'); // idle | recording | thinking | review | saving | done | kept
+  const [keptKey, setKeptKey] = useState('kept.saved');
   const [seconds, setSeconds] = useState(0);
   const [lines, setLines] = useState([]);
   const linesRef = useRef(lines); linesRef.current = lines;
@@ -84,10 +85,13 @@ export default function VoiceEntry({ meal, setMeal, kind = 'usage', items = [], 
     setPhase(next.length ? 'review' : 'idle');
   }, [readBack, say, setMeal, t, toast, isOrder]);
 
-  // No internet: put it on the phone and say so, then carry on.
+  useEffect(() => { wakeServer(); }, []);
+
+  // No internet, or no answer in time: put it on the phone, say which it was, then carry on.
   const keep = async (entry) => {
     await queueAdd({ id: newId(), kind, userId: user.id, meal, ...entry });
-    say(t('kept.saved'));
+    const key = navigator.onLine === false ? 'kept.saved' : 'kept.slow';
+    setKeptKey(key); say(t(key));
     setPhase('kept');
   };
 
@@ -111,7 +115,7 @@ export default function VoiceEntry({ meal, setMeal, kind = 'usage', items = [], 
       const { data } = await opsAPI.voiceUsage(blob, kind);
       merge(data);
     } catch (e) {
-      if (isOffline(e)) {
+      if (isOffline(e) || e.response?.status === 504) {
         try { await keep({ stage: 'voice', blob }); return; } catch (err) { console.error('could not keep recording:', err); }
       }
       if (e.response?.status === 503 && SR) { // server has no Gemini key: use the phone's own speech recognition from now on
@@ -154,7 +158,7 @@ export default function VoiceEntry({ meal, setMeal, kind = 'usage', items = [], 
     rec.interimResults = false; rec.continuous = true; rec.maxAlternatives = 1;
     const said = [];
     rec.onresult = (e) => { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) said.push(e.results[i][0].transcript); };
-    rec.onerror = (e) => { if (e.error === 'not-allowed') micFailed('voice.noMic'); else if (e.error === 'audio-capture') micFailed('voice.micMissing'); else if (e.error === 'network') micFailed('kept.needNet'); };
+    rec.onerror = (e) => { if (e.error === 'not-allowed') micFailed('voice.noMic'); else if (e.error === 'audio-capture') micFailed('voice.micMissing'); else if (e.error === 'network') { sessionStorage.removeItem('voiceServerOff'); setServerVoice(true); micFailed(navigator.onLine === false ? 'kept.needNet' : 'voice.off'); } };
     rec.onend = async () => {
       clearInterval(timerRef.current); beep(520);
       const text = said.join(', ').trim();
@@ -246,15 +250,15 @@ export default function VoiceEntry({ meal, setMeal, kind = 'usage', items = [], 
   if (phase === 'kept') {
     return (
       <div className="qv-done qv-kept" role="status">
-        <div className="qv-done-circle"><Icon name="download" size={84} stroke={2} /></div>
-        <div className="qv-done-text">{t('kept.saved')}</div>
+        <div className="qv-done-circle"><Icon name="download" size={44} stroke={2} /></div>
+        <div className="qv-done-text">{t(keptKey)}</div>
       </div>
     );
   }
   if (phase === 'done') {
     return (
       <div className="qv-done" role="status">
-        <div className="qv-done-circle"><Icon name="check" size={84} stroke={3} /></div>
+        <div className="qv-done-circle"><Icon name="check" size={44} stroke={3} /></div>
         <div className="qv-done-text">{t(isOrder ? 'req.sent' : 'voice.saved')}</div>
       </div>
     );
@@ -303,7 +307,7 @@ export default function VoiceEntry({ meal, setMeal, kind = 'usage', items = [], 
         <div className="qv-stage">
           <button type="button" className={`qv-mic ${recording ? 'rec' : ''} ${phase === 'thinking' ? 'think' : ''}`} onClick={onMic} disabled={phase === 'thinking'}
             aria-label={recording ? t('voice.tapStop') : t('voice.tap')}>
-            {phase === 'thinking' ? <span className="qv-spinner" /> : recording ? <span className="qv-stop" /> : <Icon name="mic" size={72} stroke={2} />}
+            {phase === 'thinking' ? <span className="qv-spinner" /> : recording ? <span className="qv-stop" /> : <Icon name="mic" size={34} stroke={1.9} />}
           </button>
           <div className="qv-stage-label">{phase === 'thinking' ? t('voice.thinking') : recording ? `${t('voice.tapStop')} · 0:${String(seconds).padStart(2, '0')}` : t('voice.tap')}</div>
           {!recording && phase !== 'thinking' && <div className="qv-hint">{t(isOrder ? 'req.hint' : 'voice.hint')}</div>}
@@ -336,14 +340,10 @@ export default function VoiceEntry({ meal, setMeal, kind = 'usage', items = [], 
           </div>
 
           <div className="qv-actions">
-            <button type="button" className="qv-btn qv-btn-again" onClick={reset} disabled={busy} aria-label={t('voice.again')}>
-              <Icon name="x" size={34} stroke={2.6} /><span>{t('voice.again')}</span>
-            </button>
-            <button type="button" className="qv-btn qv-btn-more" onClick={onMic} disabled={busy} aria-label={t('voice.more')}>
-              <Icon name="mic" size={34} stroke={2.2} /><span>{t('voice.more')}</span>
-            </button>
-            <button type="button" className={`qv-btn qv-btn-ok ${short ? 'warn' : ''}`} onClick={save} disabled={busy || short} aria-label={t('voice.ok')}>
-              {phase === 'saving' ? <span className="qv-spinner small" /> : <Icon name={isOrder ? 'send' : 'check'} size={40} stroke={isOrder ? 2.2 : 3} />}<span>{t(isOrder ? 'req.send' : 'voice.ok')}</span>
+            <button type="button" className="qv-act" onClick={reset} disabled={busy} aria-label={t('voice.again')} title={t('voice.again')}><Icon name="trash" size={22} /></button>
+            <button type="button" className="qv-act" onClick={onMic} disabled={busy} aria-label={t('voice.more')} title={t('voice.more')}><Icon name="mic" size={22} /></button>
+            <button type="button" className="qv-act qv-act-ok" onClick={save} disabled={busy || short}>
+              {phase === 'saving' ? <span className="qv-spinner small" /> : <Icon name={isOrder ? 'send' : 'check'} size={20} stroke={2.2} />}{t(isOrder ? 'req.send' : 'voice.ok')}
             </button>
           </div>
         </>

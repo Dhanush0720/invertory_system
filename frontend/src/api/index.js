@@ -5,6 +5,8 @@ const BASE_URL = process.env.REACT_APP_API_URL
   : '/api';
 
 const API = axios.create({ baseURL: BASE_URL });
+// The host sleeps when nobody uses the app and needs up to a minute to start: wake it before it is needed.
+export const wakeServer = () => { if (!isDemo()) fetch(`${BASE_URL.replace(/\/api\/?$/, '')}/healthz`, { mode: 'no-cors', cache: 'no-store' }).catch(() => {}); };
 
 API.interceptors.request.use((config) => {
   const token = localStorage.getItem('token');
