@@ -61,7 +61,7 @@ async function upsertAlerts(descs) {
     const r = await Alert.findOneAndUpdate(
       { dedupeKey: d.dedupeKey, status: 'active' },
       { $set: { severity: d.severity, issue_type: d.issue_type, message: d.message, recommended_action: d.recommended_action, action_code: d.action_code, source: d.source, urgent: !!d.urgent, item: d.item, messItem: d.messItem } },
-      { upsert: true, new: true, includeResultMetadata: true }
+      { upsert: true, returnDocument: 'after', includeResultMetadata: true }
     );
     if (!r.lastErrorObject?.updatedExisting) fresh.push(d);
   }

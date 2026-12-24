@@ -1,12 +1,12 @@
 const express = require('express');
 const router = express.Router();
 const Alert = require('../models/Alert');
-const { protect, authorize } = require('../middleware/auth');
+const { protect, authorize, READ_INVENTORY } = require('../middleware/auth');
 const { isValidObjectId, sanitizeText } = require('../utils/validation');
 const { askNirvahana } = require('../utils/agentService');
 
 // GET all active alerts
-router.get('/', protect, async (req, res) => {
+router.get('/', protect, authorize(...READ_INVENTORY), async (req, res) => {
   try {
     const alerts = await Alert.find({ status: 'active' }).populate('item').sort({ createdAt: -1 });
     res.status(200).json(alerts);
@@ -30,7 +30,7 @@ router.post('/:id/resolve', protect, authorize('admin', 'staff'), async (req, re
 });
 
 // POST natural-language question to Nirvahana (Ollama → Gemini fallback)
-router.post('/ask', protect, async (req, res) => {
+router.post('/ask', protect, authorize(...READ_INVENTORY), async (req, res) => {
   try {
     const question = sanitizeText(req.body.question, { allowEmpty: false, max: 400 });
     if (!question) return res.status(400).json({ error: 'Question is required' });

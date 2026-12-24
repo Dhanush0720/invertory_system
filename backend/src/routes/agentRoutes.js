@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { parseInvoiceVision, generateFinancialForecast } = require('../utils/agentService');
 const Distribution = require('../models/Distribution');
-const { protect, authorize } = require('../middleware/auth');
+const { protect, authorize, READ_INVENTORY } = require('../middleware/auth');
 
 const ALLOWED_VISION_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
@@ -32,7 +32,7 @@ let _forecastCacheExpiry = 0;
 const FORECAST_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 
 // GET: Financial Forecast Agent
-router.get('/forecast', protect, async (req, res) => {
+router.get('/forecast', protect, authorize(...READ_INVENTORY), async (req, res) => {
     if (_forecastCache && Date.now() < _forecastCacheExpiry) {
         return res.status(200).json({ forecast: _forecastCache });
     }

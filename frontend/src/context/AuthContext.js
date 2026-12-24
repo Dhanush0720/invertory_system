@@ -10,6 +10,17 @@ export const AuthProvider = ({ children }) => {
   });
   const [loading, setLoading] = useState(false);
 
+  // The saved role is only a copy and can be edited in the browser, so ask the server who this really is.
+  // No answer (offline) keeps the copy: kitchen staff must be able to open the app without internet.
+  useEffect(() => {
+    if (!localStorage.getItem('token') || localStorage.getItem('isDemo') === 'true') return;
+    authAPI.me().then(({ data: { user: u } }) => {
+      const fresh = { id: u._id, name: u.name, email: u.email, role: u.role };
+      localStorage.setItem('user', JSON.stringify(fresh));
+      setUser(fresh);
+    }).catch(() => {});
+  }, []);
+
   const login = async (email, password) => {
     const res = await authAPI.login({ email, password });
     const { token, user } = res.data;

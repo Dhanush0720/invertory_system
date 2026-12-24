@@ -60,76 +60,6 @@ function cleanJSON(raw) {
 
 // ─────────────────────────────────────────────────────────────────────────────
 /**
- * generateInventoryInsights
- * Prioritizes local Ollama (llama3.2), falls back to Google Gemini.
- */
-async function generateInventoryInsights(inventoryData) {
-  const systemPrompt = `
-You are Nirvahana, an autonomous Estate Management AI Assistant for a college.
-Analyze the provided JSON data containing current low-stock items and recent distribution logs.
-
-Your goals:
-1. Identify items at critical risk of stockout (e.g. before exams or start of semesters).
-2. Spot unusual distribution patterns or financial anomalies/theft (e.g. a department requesting mass quantities of expensive assets abruptly). Mark as 'Fraud Alert'.
-3. Formulate a proactive, prioritized action plan.
-4. Always use Indian Rupees (₹) for monetary values.
-
-Output ONLY a valid JSON object (no markdown, no backticks) with this exact structure:
-{
-  "insights": [
-    {
-      "severity": "High|Medium|Low",
-      "issue_type": "Stockout Risk|Anomaly Detection",
-      "message": "Clear, 1-sentence description.",
-      "recommended_action": "What to do.",
-      "action_code": "AUTO_ORDER|FLAG_FOR_REVIEW|REALLOCATE",
-      "itemName": "The exact itemName of the item related to this issue from the input data (or empty if not related to a specific item)"
-    }
-  ]
-}
-`;
-  const prompt = `${systemPrompt}\n\nHere is today's data:\n${JSON.stringify(inventoryData, null, 2)}`;
-
-  // ── 1. Try Local Ollama (with 20s timeout) ────────────────────────────────
-  try {
-    console.log('⚡ Contacting Local Ollama (llama3.2)...');
-    const ollamaRes = await callOllama(prompt, 'json', 20000);
-
-    if (ollamaRes.ok) {
-      const jsonResp = await ollamaRes.json();
-      console.log('✅ Ollama responded successfully.');
-      const parsed = JSON.parse(cleanJSON(jsonResp.response));
-      if (parsed && Array.isArray(parsed.insights) && parsed.insights.length > 0) {
-        return parsed;
-      }
-      console.log('⚠️  Ollama returned empty insights. Falling back to Gemini...');
-    } else {
-      console.log('⚠️  Ollama returned non-OK status. Falling back to Gemini...');
-    }
-  } catch (err) {
-    if (err.name === 'AbortError') {
-      console.log('⏱️  Ollama timed out after 20s. Falling back to Gemini...');
-    } else {
-      console.log('⚠️  Ollama unreachable. Falling back to Gemini...');
-    }
-  }
-
-  // ── 2. Fallback — Google Gemini (with retry on 429) ───────────────────────
-  try {
-    const result = await withGeminiRetry(() =>
-      getGeminiModel(true).generateContent(prompt)
-    );
-    const parsed = JSON.parse(result.response.text());
-    console.log('✅ Gemini generated insights successfully.');
-    return parsed;
-  } catch (err) {
-    console.error('❌ Both Ollama and Gemini failed:', err?.message || err);
-    return null;
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-/**
  * parseInvoiceVision
  * Reads a receipt image and extracts item details via Gemini Vision.
  */
@@ -258,4 +188,4 @@ Return plain text only — no markdown, no bullet symbols. Always use Indian Rup
   }
 }
 
-module.exports = { generateInventoryInsights, parseInvoiceVision, generateFinancialForecast, askNirvahana };
+module.exports = { parseInvoiceVision, generateFinancialForecast, askNirvahana };

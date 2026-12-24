@@ -17,6 +17,13 @@ router.get('/', protect, authorize(...READ), route(async (req, res) => {
   // Only accept known status values, so the query can never carry operators or objects.
   const q = ORDER_STATUSES.includes(req.query.status) ? { status: req.query.status } : {};
   const list = await SupplierOrder.find(q).sort('-createdAt').limit(100).populate('vendor', 'name phone');
+  // Kitchen staff only follow their own lists here: what was asked for and how far it is, not prices or supplier contacts.
+  if (req.user.role === 'mess_staff') {
+    return res.json(list.filter((o) => o.requestedBy).map((o) => ({
+      _id: o._id, code: o.code, status: o.status, requestedBy: o.requestedBy, neededFor: o.neededFor, createdAt: o.createdAt,
+      lines: o.lines.map((l) => ({ item: l.item, name: l.name, qty: l.qty, uom: l.uom, qtyReceived: l.qtyReceived }))
+    })));
+  }
   // The exact supplier message goes along with waiting orders, so the manager can see it (or send it from their own WhatsApp).
   res.json(list.map((o) => ({ ...o.toObject(), ...(o.status === 'pending_approval' ? { message: orders.orderMessage(o) } : {}) })));
 }));
@@ -50,6 +57,6 @@ router.post('/draft-from-forecast', protect, authorize(...MANAGE), route(async (
 router.post('/:id/approve', protect, authorize(...MANAGE), route(async (req, res) => { res.json(await orders.approveAndSend(needId(req), req.user._id, { manual: req.body?.manual === true })); }));
 router.post('/:id/confirm', protect, authorize(...MANAGE), route(async (req, res) => { res.json(await orders.confirmOrder(needId(req))); }));
 router.post('/:id/cancel', protect, authorize(...MANAGE), route(async (req, res) => { res.json(await orders.cancelOrder(needId(req))); }));
-router.post('/:id/receive', protect, authorize(...MANAGE, 'mess_staff'), route(async (req, res) => { res.json(await orders.receiveOrder(needId(req), req.body.receipts, req.user._id)); }));
+router.post('/:id/receive', protect, authorize(...MANAGE), route(async (req, res) => { res.json(await orders.receiveOrder(needId(req), req.body.receipts, req.user._id)); }));
 
 module.exports = router;

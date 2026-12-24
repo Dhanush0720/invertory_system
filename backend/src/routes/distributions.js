@@ -3,11 +3,12 @@ const router = express.Router();
 const Distribution = require('../models/Distribution');
 const Item = require('../models/Item');
 const AuditLog = require('../models/AuditLog');
-const { protect, authorize } = require('../middleware/auth');
+const { protect, authorize, READ_INVENTORY } = require('../middleware/auth');
+const fail = require('../utils/fail');
 const { escapeRegex, isValidObjectId, parsePositiveNumber, sanitizeDistributionPayload, sanitizeText } = require('../utils/validation');
 
 // GET /api/distributions
-router.get('/', protect, async (req, res) => {
+router.get('/', protect, authorize(...READ_INVENTORY), async (req, res) => {
   try {
     const { itemId, startDate, endDate } = req.query;
     // Escape user text before it becomes a regex (prevents ReDoS and wildcard tricks).
@@ -43,7 +44,7 @@ router.get('/', protect, async (req, res) => {
       .sort('-dateOfDistribution');
     res.json(distributions);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    fail(res, err);
   }
 });
 
@@ -84,7 +85,7 @@ router.post('/', protect, authorize('admin', 'staff'), async (req, res) => {
     const updated = await Item.findOneAndUpdate(
       { _id: item._id, quantityRemaining: { $gte: requestedQty } },
       { $inc: { quantityRemaining: -requestedQty } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!updated) {
       const cur = await Item.findById(item._id).select('quantityRemaining');
@@ -115,19 +116,17 @@ router.post('/', protect, authorize('admin', 'staff'), async (req, res) => {
     const populated = await distribution.populate('item', 'itemName category');
     res.status(201).json(populated);
   } catch (err) {
-    res.status(400).json({ message: err.message });
+    fail(res, err);
   }
 });
 
 router.delete('/:id', protect, authorize('admin'), async (req, res) => {
   try {
-    const dist = await Distribution.findById(req.params.id);
+    const dist = await Distribution.findOneAndDelete({ _id: req.params.id }); // removed first, so two clicks cannot return the stock twice
     if (!dist) return res.status(404).json({ message: 'Distribution record not found' });
 
     // Restore cached remaining stock on deletion
     await Item.updateOne({ _id: dist.item, quantityRemaining: { $ne: null } }, { $inc: { quantityRemaining: dist.quantityDistributed } });
-
-    await dist.deleteOne();
 
     await AuditLog.create({
       item: dist.item,
@@ -138,7 +137,7 @@ router.delete('/:id', protect, authorize('admin'), async (req, res) => {
 
     res.json({ message: 'Distribution deleted' });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    fail(res, err);
   }
 });
 
@@ -157,11 +156,11 @@ router.post('/:id/return', protect, authorize('admin', 'staff'), async (req, res
       return res.status(400).json({ message: `Cannot return ${returnQty}. Only ${dist.quantityDistributed} were distributed.` });
     }
 
-    // Restore cached remaining stock in the Item document
+    // Take the units off the record first, and only if they are still on it, so two clicks cannot return them twice.
+    const remarks = `${dist.remarks ? dist.remarks + ' | ' : ''}Returned ${returnQty} units on ${new Date().toLocaleDateString('en-IN')}`;
+    const updated = await Distribution.findOneAndUpdate({ _id: dist._id, quantityDistributed: { $gte: returnQty } }, { $inc: { quantityDistributed: -returnQty }, $set: { remarks } }, { returnDocument: 'after' });
+    if (!updated) return res.status(409).json({ message: 'This record changed while you were editing. Reload and try again.' });
     await Item.updateOne({ _id: dist.item, quantityRemaining: { $ne: null } }, { $inc: { quantityRemaining: returnQty } });
-
-    dist.quantityDistributed -= returnQty;
-    dist.remarks = `${dist.remarks ? dist.remarks + ' | ' : ''}Returned ${returnQty} units on ${new Date().toLocaleDateString('en-IN')}`;
 
     await AuditLog.create({
       item: dist.item,
@@ -171,16 +170,15 @@ router.post('/:id/return', protect, authorize('admin', 'staff'), async (req, res
     });
 
     // Auto-delete distribution if all items are returned
-    if (dist.quantityDistributed === 0) {
-      await dist.deleteOne();
+    if (updated.quantityDistributed <= 0) {
+      await updated.deleteOne();
       return res.json({ message: 'All items returned. Distribution record removed.' });
     } else {
-      await dist.save();
-      const populated = await dist.populate('item', 'itemName category');
+      const populated = await updated.populate('item', 'itemName category');
       res.json(populated);
     }
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    fail(res, err);
   }
 });
 

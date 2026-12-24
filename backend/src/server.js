@@ -1,10 +1,14 @@
 const path = require('node:path');
 require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
+// Safe by default: development shortcuts (any-origin CORS, unsigned webhooks, admin seed, weak secrets) need an explicit
+// NODE_ENV=development, and never apply on Render (which always sets RENDER=true), whatever its settings say.
+const ON_RENDER = process.env.RENDER === 'true';
+if (ON_RENDER || !['development', 'test'].includes(process.env.NODE_ENV)) process.env.NODE_ENV = 'production';
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
 const helmet = require('helmet');
-const rateLimit = require('express-rate-limit');
+const { rateLimit } = require('express-rate-limit');
 const mongoSanitize = require('express-mongo-sanitize');
 const dns = require('node:dns');
 
@@ -16,13 +20,15 @@ dns.setServers(['8.8.8.8', '8.8.4.4']);
 const app = express();
 app.disable('x-powered-by');
 
-const frontendOrigins = (process.env.FRONTEND_URL || 'http://localhost:3000')
+// The live website is always allowed, so a missing or wrong FRONTEND_URL cannot lock everyone out.
+const LIVE_SITE = 'https://invertory-system-zeta.vercel.app';
+const frontendOrigins = `${process.env.FRONTEND_URL || 'http://localhost:3000'},${LIVE_SITE}`
   .split(',')
   .map((origin) => origin.trim().replace(/\/+$/, '')) // browsers send Origin without a trailing slash
   .filter(Boolean);
 
 function isDevLanOrigin(origin = '') {
-  return /^https?:\/\/((localhost|127\.0\.0\.1)|((192\.168|10)\.\d{1,3}\.\d{1,3}\.\d{1,3})|(172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}))(:\d+)?$/i.test(origin);
+  return /^https?:\/\/((localhost|127\.0\.0\.1)|(192\.168\.\d{1,3}\.\d{1,3})|(10\.\d{1,3}\.\d{1,3}\.\d{1,3})|(172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}))(:\d+)?\/?$/i.test(origin);
 }
 
 function isAllowedCorsOrigin(origin) {
@@ -63,7 +69,7 @@ const aiLimiter = rateLimit({
 
 const { startScheduler } = require('./jobs/agentJob');
 
-if (process.env.TRUST_PROXY === 'true') {
+if (process.env.TRUST_PROXY === 'true' || ON_RENDER) { // otherwise every visitor shares the proxy's address and one rate limit
   app.set('trust proxy', 1);
 }
 
@@ -86,12 +92,14 @@ app.use(cors({
   credentials: false
 }));
 app.use(apiLimiter);
-app.use(mongoSanitize({ replaceWith: '_' }));
+app.use('/api/auth', express.json({ limit: '20kb' })); // sign-in needs no big bodies, and anyone can call it
 app.use(express.json({
   limit: '10mb',
   verify: (req, res, buf) => { if (req.originalUrl.startsWith('/api/whatsapp')) req.rawBody = buf; } // needed to verify Meta's signature
 }));
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
+// Must come AFTER the body parsers: before them there is no body yet, so {"$ne": null} went through untouched.
+app.use(mongoSanitize({ replaceWith: '_' }));
 
 // Every unauthenticated account endpoint is brute-force/abuse prone, not only login.
 ['/api/auth/login', '/api/auth/register', '/api/auth/forgot-password', '/api/auth/reset-password'].forEach((p) => app.use(p, authLimiter));

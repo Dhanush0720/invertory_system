@@ -3,8 +3,10 @@ const router = express.Router();
 const Item = require('../models/Item');
 const Distribution = require('../models/Distribution');
 const AuditLog = require('../models/AuditLog');
-const { protect, authorize } = require('../middleware/auth');
-const { escapeRegex, sanitizeItemPayload, parseExcelDate, sanitizeText } = require('../utils/validation');
+const { protect, authorize, READ_INVENTORY } = require('../middleware/auth');
+const fail = require('../utils/fail');
+const HttpError = require('../services/httpError');
+const { escapeRegex, isValidObjectId, sanitizeItemPayload, parseExcelDate, sanitizeText } = require('../utils/validation');
 const { invalidateStatsCache } = require('./dashboard');
 
 // ── Helper: batch aggregation for all items (replaces N+1 per-item queries)
@@ -20,13 +22,13 @@ async function buildDistMap(itemIds) {
 }
 
 // GET /api/items  (supports ?page=1&limit=50&segment=&search=)
-router.get('/', protect, async (req, res) => {
+router.get('/', protect, authorize(...READ_INVENTORY), async (req, res) => {
   try {
     const { startDate, endDate } = req.query;
     const segment = sanitizeText(req.query.segment, { max: 80 });
     const search = sanitizeText(req.query.search, { max: 100 });
     const page = Math.max(1, parseInt(req.query.page) || 1);
-    const limit = Math.min(200, parseInt(req.query.limit) || 50);
+    const limit = Math.min(200, Math.max(1, parseInt(req.query.limit) || 50));
     const skip = (page - 1) * limit;
 
     let query = {};
@@ -112,11 +114,11 @@ router.get('/', protect, async (req, res) => {
       pages: Math.ceil(total / limit),
       limit
     });
-  } catch (err) { res.status(500).json({ message: err.message }); }
+  } catch (err) { fail(res, err); }
 });
 
 // GET /api/items/autocomplete
-router.get('/autocomplete', protect, async (req, res) => {
+router.get('/autocomplete', protect, authorize(...READ_INVENTORY), async (req, res) => {
   try {
     const q = sanitizeText(req.query.q, { max: 100 });
     if (!q) return res.json([]);
@@ -136,12 +138,12 @@ router.get('/autocomplete', protect, async (req, res) => {
     
     res.json(unique);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    fail(res, err);
   }
 });
 
 // GET /api/items/:id
-router.get('/:id', protect, async (req, res) => {
+router.get('/:id', protect, authorize(...READ_INVENTORY), async (req, res) => {
   try {
     const item = await Item.findById(req.params.id).populate('addedBy', 'name');
     if (!item) return res.status(404).json({ message: 'Item not found' });
@@ -152,7 +154,7 @@ router.get('/:id', protect, async (req, res) => {
       quantityDistributed: distributed, 
       quantityRemaining: remaining 
     });
-  } catch (err) { res.status(500).json({ message: err.message }); }
+  } catch (err) { fail(res, err); }
 });
 
 // POST /api/items
@@ -169,7 +171,7 @@ router.post('/', protect, authorize('admin', 'staff'), async (req, res) => {
     });
     invalidateStatsCache();
     res.status(201).json(item);
-  } catch (err) { res.status(400).json({ message: err.message }); }
+  } catch (err) { fail(res, err); }
 });
 
 // PUT /api/items/:id
@@ -188,10 +190,14 @@ router.put('/:id', protect, authorize('admin', 'staff'), async (req, res) => {
         return res.status(400).json({ message: 'Variance reason is mandatory when adjusting stock quantity.' });
       }
       const diff = payload.quantityPurchased - existingItem.quantityPurchased;
-      payload.quantityRemaining = (existingItem.quantityRemaining !== undefined ? existingItem.quantityRemaining : existingItem.quantityPurchased) + diff;
+      payload.quantityRemaining = (existingItem.quantityRemaining ?? existingItem.quantityPurchased) + diff;
+      if (payload.quantityRemaining < 0) return res.status(400).json({ message: 'More than this has already been distributed. Record the returns first.' });
     }
 
-    const item = await Item.findByIdAndUpdate(req.params.id, payload, { new: true, runValidators: true });
+    // Only save if the stock is still what we just read, so a distribution made at the same moment is not overwritten.
+    const unchanged = qtyChanged ? { quantityPurchased: existingItem.quantityPurchased, quantityRemaining: existingItem.quantityRemaining ?? null } : {};
+    const item = await Item.findOneAndUpdate({ _id: existingItem._id, ...unchanged }, { $set: payload }, { returnDocument: 'after', runValidators: true });
+    if (!item) return res.status(409).json({ message: 'Stock changed while you were editing. Reload and try again.' });
     await AuditLog.create({
       item: item._id,
       performedBy: req.user._id,
@@ -202,7 +208,7 @@ router.put('/:id', protect, authorize('admin', 'staff'), async (req, res) => {
     });
     invalidateStatsCache();
     res.json(item);
-  } catch (err) { res.status(400).json({ message: err.message }); }
+  } catch (err) { fail(res, err); }
 });
 
 // DELETE /api/items/:id
@@ -224,14 +230,15 @@ router.delete('/:id', protect, authorize('admin'), async (req, res) => {
     });
     invalidateStatsCache();
     res.json({ message: 'Item deleted' });
-  } catch (err) { res.status(500).json({ message: err.message }); }
+  } catch (err) { fail(res, err); }
 });
 
 // POST /api/items/bulk-delete
 router.post('/bulk-delete', protect, authorize('admin'), async (req, res) => {
   try {
-    const { ids, reason } = req.body;
-    if (!Array.isArray(ids) || !ids.length) {
+    const { ids } = req.body;
+    const reason = sanitizeText(req.body.reason, { max: 300 });
+    if (!Array.isArray(ids) || !ids.length || ids.length > 5000 || !ids.every((id) => typeof id === 'string' && isValidObjectId(id))) {
       return res.status(400).json({ message: 'No item IDs provided for bulk deletion.' });
     }
     const varianceReason = reason || 'Bulk deletion by admin';
@@ -255,69 +262,65 @@ router.post('/bulk-delete', protect, authorize('admin'), async (req, res) => {
 
     res.json({ success: true, count: itemsToDelete.length, message: `Successfully deleted ${itemsToDelete.length} items.` });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    fail(res, err);
   }
 });
 
 // POST /api/items/bulk-distribute
 router.post('/bulk-distribute', protect, authorize('admin', 'staff'), async (req, res) => {
   try {
-    const { items, department, authorisedBy, dateOfDistribution, remarks } = req.body;
+    const { items } = req.body;
     if (!Array.isArray(items) || !items.length) {
       return res.status(400).json({ message: 'No items provided for distribution.' });
     }
-    if (!department || !department.trim()) {
-      return res.status(400).json({ message: 'Target department is required.' });
+    if (items.length > 500) return res.status(400).json({ message: 'Distribute at most 500 items at a time' });
+    const department = sanitizeText(req.body.department, { max: 120 });
+    if (!department) return res.status(400).json({ message: 'Target department is required.' });
+    const authorisedBy = sanitizeText(req.body.authorisedBy, { max: 120 }) || req.user.name || 'Admin';
+    const remarks = sanitizeText(req.body.remarks, { max: 500 }) || 'Bulk distributed';
+    const distDate = req.body.dateOfDistribution ? new Date(req.body.dateOfDistribution) : new Date();
+    if (Number.isNaN(distDate.getTime())) return res.status(400).json({ message: 'Invalid distribution date' });
+
+    const lines = items.map((l) => ({ itemId: l?.itemId, qty: Number(l?.quantity) })).filter((l) => l.itemId && l.qty > 0);
+    if (!lines.every((l) => typeof l.itemId === 'string' && isValidObjectId(l.itemId) && Number.isFinite(l.qty))) {
+      return res.status(400).json({ message: 'Invalid item or quantity' });
     }
 
-    const distDate = dateOfDistribution ? new Date(dateOfDistribution) : new Date();
-    const distRecords = [];
-    const auditLogs = [];
-
-    for (const distItem of items) {
-      const { itemId, quantity } = distItem;
-      const qty = parseFloat(quantity);
-      if (!itemId || !qty || qty <= 0) continue;
-
-      const itemDoc = await Item.findById(itemId);
-      if (!itemDoc) continue;
-
-      const currentRemaining = itemDoc.quantityRemaining !== undefined ? itemDoc.quantityRemaining : itemDoc.quantityPurchased;
-      if (qty > currentRemaining) {
-        return res.status(400).json({ message: `Cannot distribute ${qty} of "${itemDoc.itemName}". Only ${currentRemaining} available in stock.` });
+    // All or nothing: each item is reduced only while enough is left, and everything is put back if any step fails.
+    const taken = [];
+    let records = [];
+    try {
+      for (const { itemId, qty } of lines) {
+        const before = await Item.findById(itemId);
+        if (!before) throw new HttpError(404, 'One of the items no longer exists. Reload and try again.');
+        if (before.quantityRemaining === undefined || before.quantityRemaining === null) {
+          await Item.updateOne({ _id: itemId, quantityRemaining: null }, { $set: { quantityRemaining: before.quantityPurchased } });
+        }
+        const item = await Item.findOneAndUpdate({ _id: itemId, quantityRemaining: { $gte: qty } }, { $inc: { quantityRemaining: -qty } }, { returnDocument: 'after' });
+        if (!item) {
+          const now = await Item.findById(itemId).select('quantityRemaining');
+          throw new HttpError(400, `Cannot distribute ${qty} of "${before.itemName}". Only ${now?.quantityRemaining ?? 0} available in stock.`);
+        }
+        taken.push({ item, qty });
       }
-
-      itemDoc.quantityRemaining = currentRemaining - qty;
-      await itemDoc.save();
-
-      distRecords.push({
-        item: itemDoc._id,
-        quantityDistributed: qty,
-        dateOfDistribution: distDate,
-        distributedToDepartment: department.trim(),
-        authorisedBy: (authorisedBy || req.user.name || 'Admin').trim(),
-        remarks: remarks || 'Bulk distributed',
-        uom: itemDoc.uom,
-        distributedBy: req.user._id
-      });
-
-      auditLogs.push({
-        item: itemDoc._id,
-        performedBy: req.user._id,
-        actionType: 'DISTRIBUTED',
-        notes: `Bulk distributed ${qty} ${itemDoc.uom || ''} to ${department}.`
-      });
+      records = await Distribution.insertMany(taken.map(({ item, qty }) => ({
+        item: item._id, quantityDistributed: qty, dateOfDistribution: distDate, distributedToDepartment: department,
+        authorisedBy, remarks, uom: item.uom, distributedBy: req.user._id
+      })));
+    } catch (err) {
+      for (const { item, qty } of taken) await Item.updateOne({ _id: item._id }, { $inc: { quantityRemaining: qty } });
+      throw err;
     }
-
-    if (distRecords.length > 0) {
-      await Distribution.insertMany(distRecords, { ordered: false });
-      await AuditLog.insertMany(auditLogs, { ordered: false });
+    if (records.length) {
+      await AuditLog.insertMany(taken.map(({ item, qty }) => ({
+        item: item._id, performedBy: req.user._id, actionType: 'DISTRIBUTED', notes: `Bulk distributed ${qty} ${item.uom || ''} to ${department}.`
+      })), { ordered: false });
     }
     invalidateStatsCache();
 
-    res.json({ success: true, count: distRecords.length, message: `Successfully distributed ${distRecords.length} items to ${department}.` });
+    res.json({ success: true, count: records.length, message: `Successfully distributed ${records.length} items to ${department}.` });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    fail(res, err);
   }
 });
 
@@ -327,6 +330,7 @@ router.post('/bulk-import', protect, authorize('admin', 'staff'), async (req, re
     const { items } = req.body;
     if (!Array.isArray(items) || !items.length)
       return res.status(400).json({ message: 'No items provided' });
+    if (items.length > 5000) return res.status(400).json({ message: 'Import at most 5000 rows at a time' });
 
     const toInsert = [];
     const toInsertDist = []; // distributions to create after item insertMany
@@ -338,6 +342,7 @@ router.post('/bulk-import', protect, authorize('admin', 'staff'), async (req, re
         const itemName = (row.itemName || '').toString().trim();
         const quantityPurchased = parseFloat(row.quantityPurchased) || 0;
         if (!itemName) throw new Error('Item name required');
+        if ([row.quantityPurchased, row.unitPrice, row.quantityDistributed].some((v) => parseFloat(v) < 0)) throw new Error('Quantities and prices cannot be negative');
 
         const dateOfPurchase = parseExcelDate(row.dateOfPurchase) || new Date();
         const unitPrice = parseFloat(row.unitPrice) || 0;
@@ -421,7 +426,7 @@ router.post('/bulk-import', protect, authorize('admin', 'staff'), async (req, re
     invalidateStatsCache();
 
     res.json({ total: items.length, imported: succeeded.length, failed: failed.length, succeeded, errors: failed });
-  } catch (err) { res.status(500).json({ message: err.message }); }
+  } catch (err) { fail(res, err); }
 });
 
 module.exports = router;

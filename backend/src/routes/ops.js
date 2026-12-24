@@ -35,7 +35,7 @@ router.get('/inbox', protect, authorize(...READ), route(async (req, res) => {
 }));
 router.post('/inbox/:id/handled', protect, authorize(...MANAGE), route(async (req, res) => {
   if (!isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid id');
-  res.json(await InboxMessage.findByIdAndUpdate(req.params.id, { $set: { handled: true } }, { new: true }));
+  res.json(await InboxMessage.findByIdAndUpdate(req.params.id, { $set: { handled: true } }, { returnDocument: 'after' }));
 }));
 router.post('/inbox/handled-all', protect, authorize(...MANAGE), route(async (req, res) => {
   const r = await InboxMessage.updateMany({ handled: false }, { $set: { handled: true } });
@@ -43,7 +43,7 @@ router.post('/inbox/handled-all', protect, authorize(...MANAGE), route(async (re
 }));
 
 // GET /api/ops/stock-status -> every mess item with its effective reorder point and days of cover
-router.get('/stock-status', protect, authorize(...READ, 'mess_staff'), route(async (req, res) => {
+router.get('/stock-status', protect, authorize(...READ), route(async (req, res) => {
   const [items, avg] = await Promise.all([MessItem.find().populate('vendor', 'name'), avgDailyUsage()]);
   res.json(items.map((i) => {
     const a = avg.get(String(i._id)); const t = effectiveThreshold(i, a);

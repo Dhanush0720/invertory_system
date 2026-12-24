@@ -22,7 +22,7 @@ const messServedLogSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 // Auto-calculate total headcount
-messServedLogSchema.pre('save', function (next) {
+messServedLogSchema.pre('save', function () {
   this.total = (this.boysHostel || 0) +
                (this.girlsHostel || 0) +
                (this.externals || 0) +
@@ -30,7 +30,6 @@ messServedLogSchema.pre('save', function (next) {
                (this.guestsFaculty || 0) +
                (this.staffWardens || 0) +
                (this.others || 0);
-  next();
 });
 
 module.exports = mongoose.model('MessServedLog', messServedLogSchema);

@@ -39,7 +39,7 @@ async function applyConsumption({ mealType = 'GENERAL', itemsUsed = [], spoilage
   const applied = [];
   try {
     for (const [id, qty] of totals) {
-      const updated = await MessItem.findOneAndUpdate({ _id: id, quantity: { $gte: qty } }, { $inc: { quantity: -qty } }, { new: true });
+      const updated = await MessItem.findOneAndUpdate({ _id: id, quantity: { $gte: qty } }, { $inc: { quantity: -qty } }, { returnDocument: 'after' });
       if (!updated) {
         const cur = await MessItem.findById(id).select('name quantity uom');
         if (!cur) throw new HttpError(404, 'Ingredient not found');

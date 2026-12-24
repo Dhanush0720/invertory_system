@@ -35,13 +35,13 @@ router.get('/', protect, authorize(...READ), route(async (req, res) => {
 router.post('/', protect, authorize(...MANAGE), route(async (req, res) => { res.status(201).json(await Staff.create(clean(req.body))); }));
 router.put('/:id', protect, authorize(...MANAGE), route(async (req, res) => {
   if (!isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid id');
-  const s = await Staff.findByIdAndUpdate(req.params.id, { $set: clean(req.body, true) }, { new: true, runValidators: true });
+  const s = await Staff.findByIdAndUpdate(req.params.id, { $set: clean(req.body, true) }, { returnDocument: 'after', runValidators: true });
   if (!s) throw new HttpError(404, 'Staff member not found');
   res.json(s);
 }));
 router.delete('/:id', protect, authorize('admin', 'mess'), route(async (req, res) => { // soft delete: keeps attendance history
   if (!isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid id');
-  const s = await Staff.findByIdAndUpdate(req.params.id, { $set: { isActive: false } }, { new: true });
+  const s = await Staff.findByIdAndUpdate(req.params.id, { $set: { isActive: false } }, { returnDocument: 'after' });
   if (!s) throw new HttpError(404, 'Staff member not found');
   res.json({ message: 'Staff member deactivated' });
 }));
@@ -57,7 +57,7 @@ router.post('/attendance', protect, authorize(...MANAGE), route(async (req, res)
   if (!isValidObjectId(staffId)) throw new HttpError(400, 'Invalid staff id');
   if (!['present', 'late', 'absent', 'leave', 'off'].includes(status)) throw new HttpError(400, 'Invalid status');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new HttpError(400, 'Invalid date');
-  const rec = await Attendance.findOneAndUpdate({ staff: staffId, date }, { $set: { status, note, source: 'manual', ...(status === 'present' || status === 'late' ? { checkInAt: new Date() } : {}) } }, { upsert: true, new: true });
+  const rec = await Attendance.findOneAndUpdate({ staff: staffId, date }, { $set: { status, note, source: 'manual', ...(status === 'present' || status === 'late' ? { checkInAt: new Date() } : {}) } }, { upsert: true, returnDocument: 'after' });
   res.json(rec);
 }));
 

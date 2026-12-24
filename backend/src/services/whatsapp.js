@@ -124,7 +124,8 @@ async function sendText(to, body) {
     }
   }
 
-  console.log(`[whatsapp:not-configured] to ${phone}: ${String(body).slice(0, 200)}`);
+  // Never log the text: it can hold a password reset code.
+  console.log(`[whatsapp:not-configured] message to …${phone.slice(-4)} was not sent`);
   return { ok: false, provider: 'none', error: 'no WhatsApp provider configured' };
 }
 

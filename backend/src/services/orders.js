@@ -90,7 +90,7 @@ async function updateOrder(orderId, { vendorId, lines }) {
   }
   if (lines !== undefined) set.lines = withoutVendor(await cleanOrderLines(lines));
   if (!Object.keys(set).length) throw new HttpError(400, 'Nothing to change');
-  const order = await SupplierOrder.findOneAndUpdate({ _id: orderId, status: 'pending_approval' }, { $set: set }, { new: true });
+  const order = await SupplierOrder.findOneAndUpdate({ _id: orderId, status: 'pending_approval' }, { $set: set }, { returnDocument: 'after' });
   if (!order) throw new HttpError(409, 'Only orders waiting for approval can be changed');
   return order;
 }
@@ -138,13 +138,13 @@ async function approveAndSend(orderId, userId, { manual = false } = {}) {
 }
 
 async function confirmOrder(orderId) {
-  const order = await SupplierOrder.findOneAndUpdate({ _id: orderId, status: 'sent' }, { $set: { status: 'confirmed', confirmedAt: new Date() } }, { new: true });
+  const order = await SupplierOrder.findOneAndUpdate({ _id: orderId, status: 'sent' }, { $set: { status: 'confirmed', confirmedAt: new Date() } }, { returnDocument: 'after' });
   if (!order) throw new HttpError(409, 'Only sent orders can be confirmed');
   return order;
 }
 
 async function cancelOrder(orderId) {
-  const order = await SupplierOrder.findOneAndUpdate({ _id: orderId, status: { $in: ['pending_approval', 'sent', 'confirmed'] } }, { $set: { status: 'cancelled' } }, { new: true });
+  const order = await SupplierOrder.findOneAndUpdate({ _id: orderId, status: { $in: ['pending_approval', 'sent', 'confirmed'] } }, { $set: { status: 'cancelled' } }, { returnDocument: 'after' });
   if (!order) throw new HttpError(409, 'Order cannot be cancelled in its current state');
   return order;
 }

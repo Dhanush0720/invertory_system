@@ -15,11 +15,10 @@ const messPurchaseSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 // Auto-calculate totalCost
-messPurchaseSchema.pre('save', function (next) {
+messPurchaseSchema.pre('save', function () {
   if (this.quantityPurchased && this.unitPrice) {
     this.totalCost = parseFloat((this.quantityPurchased * this.unitPrice).toFixed(2));
   }
-  next();
 });
 
 module.exports = mongoose.model('MessPurchase', messPurchaseSchema);

@@ -14,7 +14,7 @@ exports.protect = async (req, res, next) => {
 
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET, JWT_VERIFY_OPTIONS);
-    const user = await User.findById(decoded.id).select('-password -resetPasswordToken -resetPasswordExpire');
+    const user = await User.findById(decoded.id).select('-password -resetPasswordToken -resetPasswordExpire -resetAttempts');
     if (!user || !user.isActive) {
       return res.status(401).json({ message: 'User not found or deactivated' });
     }
@@ -28,6 +28,10 @@ exports.protect = async (req, res, next) => {
     res.status(401).json({ message: 'Token invalid' });
   }
 };
+
+// Who may read each side of the app. Kitchen staff (mess_staff) are in neither: they only get what their own screens need.
+exports.READ_INVENTORY = ['admin', 'staff', 'viewer'];
+exports.READ_MESS = ['admin', 'staff', 'viewer', 'mess'];
 
 exports.authorize = (...roles) => (req, res, next) => {
   if (!req.user || !roles.includes(req.user.role)) {

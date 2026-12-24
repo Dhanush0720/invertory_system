@@ -42,14 +42,13 @@ itemSchema.index({ itemName: 'text', company: 'text', shopName: 'text', particul
 itemSchema.index({ qrCodeId: 1 }, { unique: true, sparse: true }); // sparse allows multiple null values
 
 // Auto-calculate totalCost & set initial remaining stock
-itemSchema.pre('save', function (next) {
+itemSchema.pre('save', function () {
   this.subtotal = parseFloat(((this.quantityPurchased || 0) * (this.unitPrice || 0)).toFixed(2));
   const taxableAmount = Math.max(0, this.subtotal - (this.discount || 0));
   this.totalCost = parseFloat((taxableAmount + (this.tax || 0)).toFixed(2));
   if (this.isNew && this.quantityRemaining === undefined) {
     this.quantityRemaining = this.quantityPurchased;
   }
-  next();
 });
 
 module.exports = mongoose.model('Item', itemSchema);

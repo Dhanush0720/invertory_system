@@ -33,7 +33,7 @@ Kitchen staff don't need to read or type. They can tap pictures or speak in Telu
 - Excel import, with Excel and PDF export
 
 **College inventory**
-- Items with bills, warranty and maintenance dates, documents and QR codes
+- Items with bills, warranty and maintenance dates, and documents
 - Distribution to departments, returns, and department budgets
 - Analytics dashboard, invoice photo reading, and a question box ("Ask Nirvahana")
 - Audit log of item changes
@@ -107,11 +107,11 @@ Typed usage sent by **WhatsApp** has no confirm screen. It is logged straight aw
 
 | Layer | Technology |
 |---|---|
-| Frontend | React 18, React Router 6, Axios, Recharts |
+| Frontend | React 18, React Router 7, Axios, Recharts |
 | Phone app | Web manifest, service worker, IndexedDB, MediaRecorder, Web Speech |
-| Files and codes | jsPDF, xlsx, html5-qrcode |
+| Files | jsPDF, SheetJS (xlsx) |
 | Backend | Node.js, Express 4, Multer, node `fetch` |
-| Database | MongoDB with Mongoose 8 |
+| Database | MongoDB with Mongoose 9 |
 | AI | Google Gemini; optional local Ollama for some college inventory features |
 | WhatsApp | OpenWA gateway, Meta Cloud API, CallMeBot |
 | Security | JWT, bcryptjs, Helmet, express-rate-limit, express-mongo-sanitize |
@@ -129,7 +129,7 @@ Typed usage sent by **WhatsApp** has no confirm screen. It is logged straight aw
 | `staff` | Estate manager | Today, Staff, Orders, Inbox, Quick Entry, Mess, Inventory, Distributions, Analytics, Alerts |
 | `viewer` | Read only | Same screens as `staff`, except Quick Entry |
 
-The server checks the role for each protected action, not only the menu. For example, only `admin` and `mess` can add, edit or delete mess stock items and approve orders.
+The server checks the role on every request, not only in the menu. Only `admin` and `mess` can add, edit or delete mess stock items. Kitchen staff never receive prices or supplier contacts, even from the API.
 
 New sign-ups become an inactive `viewer` until an admin approves them.
 
@@ -370,7 +370,7 @@ The base path is `/api`. Send `Authorization: Bearer <token>` unless the notes s
 
 ## Getting started
 
-**You need:** Node.js 20 or newer, and MongoDB (local or Atlas).
+**You need:** Node.js 20.19 to 24, and MongoDB (local or Atlas).
 
 **1. Get the code**
 
@@ -437,6 +437,7 @@ Every backend setting is listed in [`backend/.env.example`](backend/.env.example
 | `MONGODB_URI` | **Required** | |
 | `JWT_SECRET` | **Required**, 32 characters or more | |
 | `JWT_EXPIRE` | How long a sign-in lasts | `8h` |
+| `NODE_ENV` | Set to `development` on your own computer. Anything else runs in production mode, and Render always does | `production` |
 | `PORT` | Server port | `5000` |
 | `FRONTEND_URL` | Websites allowed to call the API, separated by commas | `http://localhost:3000` |
 | `TRUST_PROXY` | Set to `true` behind Render or another proxy | `false` |
@@ -486,6 +487,13 @@ In PowerShell:
 $env:MONGODB_URI='mongodb://127.0.0.1:27017/test_inv'; node src/tests/integration.manual.js
 ```
 
+The security test attacks a running copy of the server. It also erases its database, so it only accepts a local one whose name starts with `test_`:
+
+```bash
+cd backend
+MONGODB_URI=mongodb://127.0.0.1:27017/test_sec node src/tests/security.manual.js
+```
+
 Frontend build check:
 
 ```bash
@@ -526,7 +534,7 @@ Set `WA_DRY_RUN=false` when real WhatsApp messages should go out.
 | Output directory | `build` |
 | Environment | `REACT_APP_API_URL=<your Render address>` |
 
-`frontend/vercel.json` handles page links and security headers. Its content policy allows API calls to `*.onrender.com` only, so change it if the backend moves.
+`frontend/vercel.json` handles page links and security headers. Its content policy allows API calls to this project's Render address only, so change it if the backend moves. The website address is also listed as `LIVE_SITE` in `backend/src/server.js`.
 
 **WhatsApp webhooks**
 
@@ -547,6 +555,8 @@ A hosted backend cannot reach OpenWA on `localhost`. Give OpenWA a public addres
 - Limits per address: 300 requests per 15 minutes, 10 sign-in attempts per 15 minutes, and 60 AI requests per hour.
 - WhatsApp webhooks must have a valid signature. Without the secret, they are refused in production.
 - AI answers are treated as untrusted: item IDs, amounts and units are checked again.
+- Uploaded files are checked by their content, not only by the type the browser reports.
+- Development shortcuts are ignored on Render, whatever its settings say.
 - Helmet, a strict content policy, allowed-website checks and database query cleaning are switched on.
 - The server refuses to start in production with a weak `JWT_SECRET`.
 

@@ -28,3 +28,8 @@ Thumbs.db
 # Backups
 version_4_backup/
 version_5_backup*/
+
+# Private security notes and local tool settings: this repository is public
+SECURITY_AUDIT.md
+SECURITY_REPORT.md
+.claude/

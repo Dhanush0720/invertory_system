@@ -38,6 +38,9 @@ export default function CommandPalette({ isOpen, onClose }) {
       { id: 'nav-dist', title: 'Distributions & Material Issue', icon: 'truck', category: 'Navigation', shortcut: 'G M', action: () => navigate('/distributions') },
       { id: 'nav-mess', title: 'Mess Management', icon: 'utensils', category: 'Navigation', shortcut: 'G K', action: () => navigate('/mess') },
     ];
+    // List only the screens this role can open
+    const hidden = { mess: ['nav-dash', 'nav-inv', 'nav-dist'], mess_staff: ['nav-today', 'nav-dash', 'nav-staff', 'nav-orders', 'nav-inbox', 'nav-inv', 'nav-dist', 'nav-mess'], staff: ['nav-count'], viewer: ['nav-quick', 'nav-count'] }[user?.role] || [];
+    hidden.forEach((id) => list.splice(list.findIndex((c) => c.id === id), 1));
     if (user?.role === 'admin') {
       list.push(
         { id: 'nav-users', title: 'User Management', icon: 'users', category: 'Navigation', action: () => navigate('/users') },
@@ -67,7 +70,7 @@ export default function CommandPalette({ isOpen, onClose }) {
 
   // Live item search debouncing
   useEffect(() => {
-    if (!query.trim() || query.length < 2) {
+    if (!query.trim() || query.length < 2 || !['admin', 'staff', 'viewer'].includes(user?.role)) { // only roles with the inventory side
       setSearchResults([]);
       setSearching(false);
       return;
@@ -94,7 +97,7 @@ export default function CommandPalette({ isOpen, onClose }) {
     }, 200);
 
     return () => clearTimeout(timer);
-  }, [query, navigate]);
+  }, [query, navigate, user]);
 
   // Filter commands by query
   const filteredCommands = useMemo(() => {

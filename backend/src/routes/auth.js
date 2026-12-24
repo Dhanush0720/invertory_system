@@ -14,6 +14,8 @@ const DUMMY_HASH = bcrypt.hashSync('dummy-password-for-timing', 12);
 // Same reply whether or not the account exists, so this endpoint cannot be used to discover registered emails.
 const RESET_REPLY = { message: 'If this account has a WhatsApp number, a 6-digit code was sent to it. If not, your admin has been asked to reset your password.' };
 
+const REGISTER_REPLY = { message: 'Request sent. An administrator will approve your account. If you already have one, sign in or reset your password.' };
+
 // POST /api/auth/login
 router.post('/login', async (req, res) => {
   try {
@@ -63,10 +65,10 @@ router.post('/register', async (req, res) => {
     }
 
     const exists = await User.findOne({ email });
-    if (exists) return res.status(400).json({ message: 'Email address already registered' });
+    const hashed = await bcrypt.hash(password, 12); // done in both cases, so the reply takes the same time
+    if (exists) return res.status(201).json(REGISTER_REPLY);
 
-    const hashed = await bcrypt.hash(password, 12);
-    const user = await User.create({
+    await User.create({
       name,
       email,
       password: hashed,
@@ -74,12 +76,9 @@ router.post('/register', async (req, res) => {
       isActive: false // Pending approval
     });
 
-    res.status(201).json({
-      message: 'Registration successful! Your account is pending administrator approval.',
-      user: { id: user._id, name: user.name, email: user.email, role: user.role }
-    });
+    res.status(201).json(REGISTER_REPLY);
   } catch (err) {
-    if (err?.code === 11000) return res.status(400).json({ message: 'Email address already registered' });
+    if (err?.code === 11000) return res.status(201).json(REGISTER_REPLY);
     console.error('register failed:', err);
     res.status(500).json({ message: 'Unable to register right now.' });
   }
@@ -120,6 +119,9 @@ router.post('/forgot-password', async (req, res) => {
     const { sendText, notifyManager } = require('../services/whatsapp');
     let sent = false;
     if (user.phone) {
+      // At most one code every 2 minutes, and none until a used-up one expires: stops message spam and endless guessing.
+      const left = user.resetPasswordExpire ? user.resetPasswordExpire.getTime() - Date.now() : 0;
+      if (left > CODE_TTL_MS - 2 * 60 * 1000 || (left > 0 && (user.resetAttempts || 0) >= MAX_CODE_TRIES)) return;
       const code = String(require('crypto').randomInt(0, 1000000)).padStart(6, '0');
       user.resetPasswordToken = hashCode(code);
       user.resetPasswordExpire = new Date(Date.now() + CODE_TTL_MS);
@@ -147,22 +149,20 @@ router.post('/reset-password', async (req, res) => {
     const bad = () => res.status(400).json({ message: 'Wrong or expired code. Ask for a new code.' });
     const code = String(req.body.code || '').replace(/\D/g, '');
     if (code.length !== 6) return bad();
+    const { isStrongPassword } = require('../utils/validation');
+    if (!isStrongPassword(req.body.password)) { // checked first, so a weak password does not use up a try
+      return res.status(400).json({ message: 'Password must be at least 10 characters and include upper, lower, number, and symbol' });
+    }
     const user = await findByLogin(req.body.login);
     if (!user || !user.resetPasswordToken || !user.resetPasswordExpire || user.resetPasswordExpire < new Date()) return bad();
 
+    // Count the try in the database before checking it, so many guesses sent at the same moment cannot pass the limit.
+    const counted = await User.updateOne({ _id: user._id, resetPasswordToken: user.resetPasswordToken, resetAttempts: { $lt: MAX_CODE_TRIES } }, { $inc: { resetAttempts: 1 } });
+    if (!counted.modifiedCount) return bad();
+
     const crypto = require('crypto');
     const a = Buffer.from(hashCode(code)); const b = Buffer.from(user.resetPasswordToken);
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-      user.resetAttempts = (user.resetAttempts || 0) + 1;
-      if (user.resetAttempts >= MAX_CODE_TRIES) { user.resetPasswordToken = undefined; user.resetPasswordExpire = undefined; } // code burned
-      await user.save();
-      return bad();
-    }
-
-    const { isStrongPassword } = require('../utils/validation');
-    if (!isStrongPassword(req.body.password)) {
-      return res.status(400).json({ message: 'Password must be at least 10 characters and include upper, lower, number, and symbol' });
-    }
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return bad();
     user.password = await bcrypt.hash(req.body.password, 12);
     user.passwordChangedAt = new Date(); // signs out every session issued before the reset
     user.resetPasswordToken = undefined;

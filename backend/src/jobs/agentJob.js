@@ -12,7 +12,7 @@ const STOCK_EVERY_MS = 55 * 60 * 1000;
 
 async function claimDaily(name, today) {
   try {
-    const r = await JobRun.findOneAndUpdate({ name, lastDate: { $ne: today } }, { $set: { lastDate: today, lastRunAt: new Date() } }, { upsert: true, new: true });
+    const r = await JobRun.findOneAndUpdate({ name, lastDate: { $ne: today } }, { $set: { lastDate: today, lastRunAt: new Date() } }, { upsert: true, returnDocument: 'after' });
     return !!r;
   } catch (e) {
     if (e.code === 11000) return false; // already ran today
@@ -23,7 +23,7 @@ async function claimDaily(name, today) {
 async function claimInterval(name, ms) {
   const cutoff = new Date(Date.now() - ms);
   try {
-    const r = await JobRun.findOneAndUpdate({ name, $or: [{ lastRunAt: { $lt: cutoff } }, { lastRunAt: null }] }, { $set: { lastRunAt: new Date() } }, { upsert: true, new: true });
+    const r = await JobRun.findOneAndUpdate({ name, $or: [{ lastRunAt: { $lt: cutoff } }, { lastRunAt: null }] }, { $set: { lastRunAt: new Date() } }, { upsert: true, returnDocument: 'after' });
     return !!r;
   } catch (e) {
     if (e.code === 11000) return false;

@@ -5,7 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const Item = require('../models/Item');
 const AuditLog = require('../models/AuditLog');
-const { protect, authorize } = require('../middleware/auth');
+const { protect, authorize, READ_INVENTORY } = require('../middleware/auth');
 const { ALLOWED_UPLOAD_MIME_TYPES, isValidObjectId } = require('../utils/validation');
 
 const uploadDir = path.join(__dirname, '../../uploads');
@@ -36,13 +36,26 @@ const upload = multer({
   }
 });
 
+// The browser chooses the file type it reports, so check the first bytes of the file itself.
+function contentMatches(file) {
+  const head = Buffer.alloc(12);
+  const fd = fs.openSync(file.path, 'r');
+  try { fs.readSync(fd, head, 0, 12, 0); } finally { fs.closeSync(fd); }
+  const text = head.toString('latin1');
+  if (file.mimetype === 'application/pdf') return text.startsWith('%PDF-');
+  if (file.mimetype === 'image/jpeg') return head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+  if (file.mimetype === 'image/png') return text.startsWith('\x89PNG\r\n\x1a\n');
+  if (file.mimetype === 'image/webp') return text.startsWith('RIFF') && text.slice(8, 12) === 'WEBP';
+  return false;
+}
+
 function cleanupUploadedFile(file) {
   if (file?.path && fs.existsSync(file.path)) {
     fs.unlinkSync(file.path);
   }
 }
 
-router.get('/file/:filename', protect, async (req, res) => {
+router.get('/file/:filename', protect, authorize(...READ_INVENTORY), async (req, res) => {
   const filename = path.basename(req.params.filename);
   const absolutePath = path.join(uploadDir, filename);
 
@@ -62,6 +75,10 @@ router.post('/item/:id', protect, authorize('admin', 'staff'), upload.single('do
       return res.status(400).json({ error: 'Invalid item id' });
     }
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
+    if (!contentMatches(req.file)) {
+      cleanupUploadedFile(req.file);
+      return res.status(400).json({ error: 'This file is not a real PDF, JPEG, PNG or WEBP.' });
+    }
 
     const item = await Item.findById(req.params.id);
     if (!item) {

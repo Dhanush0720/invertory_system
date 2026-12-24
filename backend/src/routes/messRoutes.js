@@ -7,7 +7,7 @@ const MessPurchase = require('../models/MessPurchase');
 const MessServedLog = require('../models/MessServedLog');
 const DailyGroceriesSupply = require('../models/DailyGroceriesSupply');
 const MessVegetableLog = require('../models/MessVegetableLog');
-const { protect, authorize } = require('../middleware/auth');
+const { protect, authorize, READ_MESS } = require('../middleware/auth');
 const StockAdjustment = require('../models/StockAdjustment');
 const HttpError = require('../services/httpError');
 const { applyConsumption } = require('../services/consumption');
@@ -18,10 +18,22 @@ const { escapeRegex, isValidObjectId, clientKeyOf } = require('../utils/validati
 // before being used in a regex (otherwise "(a+)+$" freezes the server, or ".*" matches every item).
 const exactNameRegex = (name) => new RegExp(`^${escapeRegex(name)}$`, 'i');
 
-const fail = (res, err, fallback = 'Request failed') =>
-  err instanceof HttpError ? res.status(err.status).json({ message: err.message }) :
-  err?.name === 'ValidationError' || err?.name === 'CastError' ? res.status(400).json({ message: err.message }) :
-  (console.error(err), res.status(500).json({ message: fallback }));
+const fail = require('../utils/fail');
+
+// Imported numbers must be real and not negative (a negative purchase would quietly remove stock).
+const nonNeg = (v) => {
+  const n = parseFloat(v) || 0;
+  if (n < 0 || !Number.isFinite(n)) throw new HttpError(400, 'Quantities and prices cannot be negative');
+  return n;
+};
+// Row errors we wrote ourselves are shown; anything from the database is kept in the server log.
+const rowError = (err) => (['Error', 'ValidationError'].includes(err?.name) ? err.message : (console.error(err), 'Could not save this row'));
+const MAX_ROWS = 5000;
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+router.use((req, res, next) => {
+  const rows = Array.isArray(req.body) ? req.body : req.body?.items || req.body?.purchases || req.body?.logs;
+  return Array.isArray(rows) && rows.length > MAX_ROWS ? res.status(400).json({ message: `Import at most ${MAX_ROWS} rows at a time` }) : next();
+});
 
 // Fields staff may edit on a catalog item. Quantity changes go through adjustStock() so they are always recorded.
 const ITEM_FIELDS = ['name', 'nameTelugu', 'aliases', 'category', 'uom', 'unitWeightKg', 'costPerUnit', 'vendor', 'leadTimeDays'];
@@ -31,7 +43,7 @@ async function adjustStock(item, newQty, reason, kind, userId) {
   const qty = Number(newQty);
   if (!Number.isFinite(qty) || qty < 0) throw new HttpError(400, 'Quantity must be 0 or more');
   if (!reason || typeof reason !== 'string' || !reason.trim()) throw new HttpError(400, 'A reason is mandatory when changing stock quantity.');
-  const updated = await MessItem.findOneAndUpdate({ _id: item._id, quantity: item.quantity }, { $set: { quantity: qty } }, { new: true });
+  const updated = await MessItem.findOneAndUpdate({ _id: item._id, quantity: item.quantity }, { $set: { quantity: qty } }, { returnDocument: 'after' });
   if (!updated) throw new HttpError(409, 'Stock changed while you were editing. Reload and try again.');
   await StockAdjustment.create({ item: item._id, kind, previousQty: item.quantity, newQty: qty, delta: Math.round((qty - item.quantity) * 1000) / 1000, reason: reason.trim(), by: userId });
   require('../services/alertEngine').evaluateMessItems([item._id]).catch(() => {});
@@ -66,7 +78,10 @@ function normalizeCategory(cat) {
 // GET /api/mess/items - Fetch all mess inventory catalog items
 router.get('/items', protect, async (req, res) => {
   try {
-    const items = await MessItem.find().populate('vendor', 'name contact phone');
+    // Kitchen staff need names and amounts, not prices or suppliers' phone numbers.
+    const items = req.user.role === 'mess_staff'
+      ? await MessItem.find().select('-costPerUnit -vendor')
+      : await MessItem.find().populate('vendor', 'name phone');
     res.json(items);
   } catch (err) {
     res.status(500).json({ message: 'Failed to fetch mess items' });
@@ -114,7 +129,7 @@ router.put('/items/:id', protect, authorize('admin', 'mess'), async (req, res) =
       if (['auto', 'manual'].includes(req.body.thresholdMode)) update.thresholdMode = req.body.thresholdMode;
     }
     let item = existing;
-    if (Object.keys(update).length) item = await MessItem.findByIdAndUpdate(req.params.id, { $set: update }, { new: true, runValidators: true });
+    if (Object.keys(update).length) item = await MessItem.findByIdAndUpdate(req.params.id, { $set: update }, { returnDocument: 'after', runValidators: true });
     if (req.body.quantity !== undefined && Number(req.body.quantity) !== existing.quantity) {
       item = await adjustStock(existing, req.body.quantity, req.body.varianceReason, 'correction', req.user._id);
     }
@@ -145,7 +160,7 @@ router.get('/adjustments', protect, authorize('admin', 'mess', 'mess_staff'), as
 // GET /api/mess/items/:id/history -> one item's story: month by month how much was bought, used and spoiled
 // (last 12 months, India time) plus its most recent entries. Read-only.
 const monthOf = (field) => ({ $dateToString: { format: '%Y-%m', date: field, timezone: 'Asia/Kolkata' } });
-router.get('/items/:id/history', protect, async (req, res) => {
+router.get('/items/:id/history', protect, authorize(...READ_MESS), async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) throw new HttpError(400, 'Invalid item id');
     const item = await MessItem.findById(req.params.id).lean();
@@ -213,12 +228,12 @@ router.post('/consumption', protect, authorize('admin', 'mess', 'mess_staff'), a
 });
 
 // GET /api/mess/consumption - Get consumption log history
-router.get('/consumption', protect, async (req, res) => {
+router.get('/consumption', protect, authorize(...READ_MESS), async (req, res) => {
   try {
     const logs = await MessConsumption.find()
       .populate('itemsUsed.item', 'name category uom')
       .populate('spoilage.item', 'name category uom')
-      .populate('recordedBy', 'name email')
+      .populate('recordedBy', 'name')
       .sort({ date: -1 })
       .limit(100);
     res.json(logs);
@@ -230,7 +245,7 @@ router.get('/consumption', protect, async (req, res) => {
 // ── WEEKLY MENU CONFIGURATION ROUTES ──
 
 // GET /api/mess/menu - Fetch weekly menu recipes
-router.get('/menu', protect, async (req, res) => {
+router.get('/menu', protect, authorize(...READ_MESS), async (req, res) => {
   try {
     const menu = await MessMenu.find().sort({ createdAt: 1 });
     res.json(menu);
@@ -242,21 +257,22 @@ router.get('/menu', protect, async (req, res) => {
 // PUT /api/mess/menu/:day - Edit menu for a specific day
 router.put('/menu/:day', protect, authorize('admin', 'mess'), async (req, res) => {
   try {
+    if (!DAYS.includes(req.params.day)) return res.status(400).json({ message: 'Unknown day' });
     const menuDay = await MessMenu.findOneAndUpdate(
       { dayOfWeek: req.params.day },
-      { meals: req.body.meals },
-      { new: true, upsert: true }
+      { $set: { meals: req.body.meals } },
+      { returnDocument: 'after', upsert: true, runValidators: true }
     );
     res.json(menuDay);
   } catch (err) {
-    res.status(400).json({ message: 'Failed to save menu configurations' });
+    fail(res, err, 'Failed to save menu configurations');
   }
 });
 
 // ── DEMAND FORECAST CALCULATOR ROUTE ──
 
 // GET /api/mess/forecast?students=&days= - Predict demand and what to order (unit-aware, fuzzy-matched, minus stock and open orders)
-router.get('/forecast', protect, async (req, res) => {
+router.get('/forecast', protect, authorize(...READ_MESS), async (req, res) => {
   try {
     const f = await buildForecast({ students: req.query.students, days: req.query.days });
     res.json(f.results);
@@ -266,11 +282,11 @@ router.get('/forecast', protect, async (req, res) => {
 // ── MESS PURCHASES ROUTES ──
 
 // GET /api/mess/purchases - Fetch all mess purchases
-router.get('/purchases', protect, async (req, res) => {
+router.get('/purchases', protect, authorize(...READ_MESS), async (req, res) => {
   try {
     const purchases = await MessPurchase.find()
       .populate('item', 'name category uom')
-      .populate('recordedBy', 'name email')
+      .populate('recordedBy', 'name')
       .sort({ purchaseDate: -1 });
     res.json(purchases);
   } catch (err) {
@@ -279,7 +295,7 @@ router.get('/purchases', protect, async (req, res) => {
 });
 
 // POST /api/mess/purchases - Record a purchase (increments stock)
-router.post('/purchases', protect, authorize('admin', 'mess', 'mess_staff'), async (req, res) => {
+router.post('/purchases', protect, authorize('admin', 'mess'), async (req, res) => {
   try {
     const { item, purchaseDate, billNo, company, uom, quantityPurchased, unitPrice, shopName, particulars } = req.body;
     
@@ -288,25 +304,25 @@ router.post('/purchases', protect, authorize('admin', 'mess', 'mess_staff'), asy
     const messItem = await MessItem.findById(item);
     if (!messItem) return res.status(404).json({ message: 'Item not found in catalog' });
 
-    // Increment stock
-    await MessItem.findByIdAndUpdate(item, { $inc: { quantity: Number(quantityPurchased) } });
-
-    const newPurchase = await MessPurchase.create({
+    const newPurchase = new MessPurchase({
       item,
       purchaseDate,
       billNo,
       company,
       uom,
       quantityPurchased: Number(quantityPurchased),
-      unitPrice: Number(unitPrice),
+      unitPrice: Number(unitPrice) || 0,
       shopName,
       particulars,
       recordedBy: req.user._id
     });
+    await newPurchase.validate(); // a bad date or unit must not leave extra stock behind
+    await MessItem.findByIdAndUpdate(item, { $inc: { quantity: Number(quantityPurchased) } });
+    await newPurchase.save();
 
     res.status(201).json(newPurchase);
   } catch (err) {
-    res.status(400).json({ message: err.message || 'Failed to record purchase' });
+    fail(res, err, 'Failed to record purchase');
   }
 });
 
@@ -330,10 +346,10 @@ router.delete('/purchases/:id', protect, authorize('admin', 'mess'), async (req,
 // ── DAILY SERVED MEALS & ATTENDANCE ROUTES ──
 
 // GET /api/mess/served-logs - Fetch all served meals logs
-router.get('/served-logs', protect, async (req, res) => {
+router.get('/served-logs', protect, authorize(...READ_MESS), async (req, res) => {
   try {
     const logs = await MessServedLog.find()
-      .populate('recordedBy', 'name email')
+      .populate('recordedBy', 'name')
       .sort({ date: -1 });
     res.json(logs);
   } catch (err) {
@@ -393,10 +409,10 @@ router.post('/bulk-import-items', protect, authorize('admin', 'mess'), async (re
         if (!name) throw new Error('Item name is required');
 
         const category = normalizeCategory(row.category);
-        const quantity = parseFloat(row.quantity) || 0;
+        const quantity = nonNeg(row.quantity);
         const uom = normalizeUOM(row.uom);
         const threshold = req.user.role === 'admin' ? (parseFloat(row.threshold) || 5) : 5;
-        const costPerUnit = parseFloat(row.costPerUnit) || 0;
+        const costPerUnit = nonNeg(row.costPerUnit);
         const nameTelugu = (row.nameTelugu || '').toString().trim() || undefined;
 
         // Check if exists
@@ -425,13 +441,13 @@ router.post('/bulk-import-items', protect, authorize('admin', 'mess'), async (re
         imported++;
       } catch (err) {
         failed++;
-        errors.push({ row: i + 1, itemName: row.name || '—', reason: err.message });
+        errors.push({ row: i + 1, itemName: row.name || '—', reason: rowError(err) });
       }
     }
 
     res.json({ imported, failed, errors });
   } catch (err) {
-    res.status(500).json({ message: err.message || 'Bulk import items failed' });
+    fail(res, err, 'Bulk import items failed');
   }
 });
 
@@ -452,9 +468,9 @@ router.post('/bulk-import-purchases', protect, authorize('admin', 'mess'), async
         const itemName = (row.itemName || '').toString().trim();
         if (!itemName) throw new Error('Item Name is required');
 
-        const quantityPurchased = parseFloat(row.quantityPurchased) || 0;
+        const quantityPurchased = nonNeg(row.quantityPurchased);
         const uom = normalizeUOM(row.uom);
-        const unitPrice = parseFloat(row.unitPrice) || 0;
+        const unitPrice = nonNeg(row.unitPrice);
         const purchaseDate = parseExcelDate(row.purchaseDate);
         const billNo = (row.billNo || '').toString().trim() || undefined;
         const company = (row.company || '').toString().trim() || undefined;
@@ -496,13 +512,13 @@ router.post('/bulk-import-purchases', protect, authorize('admin', 'mess'), async
         imported++;
       } catch (err) {
         failed++;
-        errors.push({ row: i + 1, itemName: row.itemName || '—', reason: err.message });
+        errors.push({ row: i + 1, itemName: row.itemName || '—', reason: rowError(err) });
       }
     }
 
     res.json({ imported, failed, errors });
   } catch (err) {
-    res.status(500).json({ message: err.message || 'Bulk import purchases failed' });
+    fail(res, err, 'Bulk import purchases failed');
   }
 });
 
@@ -523,8 +539,8 @@ router.post('/bulk-import-consumption', protect, authorize('admin', 'mess'), asy
         const itemName = (row.itemName || '').toString().trim();
         if (!itemName) throw new Error('Item Name is required');
 
-        const qtyUsed = parseFloat(row.qtyUsed) || 0;
-        const qtySpoiled = parseFloat(row.qtySpoiled) || 0;
+        const qtyUsed = nonNeg(row.qtyUsed);
+        const qtySpoiled = nonNeg(row.qtySpoiled);
         const date = parseExcelDate(row.date);
         const mealType = (row.mealType || 'GENERAL').toString().toUpperCase().trim();
         const reason = (row.reason || '').toString().trim() || undefined;
@@ -569,13 +585,13 @@ router.post('/bulk-import-consumption', protect, authorize('admin', 'mess'), asy
         imported++;
       } catch (err) {
         failed++;
-        errors.push({ row: i + 1, itemName: row.itemName || '—', reason: err.message });
+        errors.push({ row: i + 1, itemName: row.itemName || '—', reason: rowError(err) });
       }
     }
 
     res.json({ imported, failed, errors });
   } catch (err) {
-    res.status(500).json({ message: err.message || 'Bulk import consumption failed' });
+    fail(res, err, 'Bulk import consumption failed');
   }
 });
 
@@ -628,24 +644,24 @@ router.post('/bulk-import-served-logs', protect, authorize('admin', 'mess'), asy
         imported++;
       } catch (err) {
         failed++;
-        errors.push({ row: i + 1, itemName: row.itemsNames || '—', reason: err.message });
+        errors.push({ row: i + 1, itemName: row.itemsNames || '—', reason: rowError(err) });
       }
     }
 
     res.json({ imported, failed, errors });
   } catch (err) {
-    res.status(500).json({ message: err.message || 'Bulk import served logs failed' });
+    fail(res, err, 'Bulk import served logs failed');
   }
 });
 
 // ── DAILY GROCERIES SUPPLIES ROUTES ──
 
 // GET /api/mess/groceries-supplies - Fetch all groceries supplies records
-router.get('/groceries-supplies', protect, async (req, res) => {
+router.get('/groceries-supplies', protect, authorize(...READ_MESS), async (req, res) => {
   try {
     const supplies = await DailyGroceriesSupply.find()
       .populate('item', 'name category uom')
-      .populate('recordedBy', 'name email')
+      .populate('recordedBy', 'name')
       .sort({ dateIssued: -1 });
     res.json(supplies);
   } catch (err) {
@@ -689,7 +705,7 @@ router.post('/groceries-supplies', protect, authorize('admin', 'mess', 'mess_sta
 
     res.status(201).json(newSupply);
   } catch (err) {
-    res.status(400).json({ message: err.message || 'Failed to record groceries supply' });
+    fail(res, err, 'Failed to record groceries supply');
   }
 });
 
@@ -733,13 +749,10 @@ router.post('/groceries-supplies/bulk-import', protect, authorize('admin', 'mess
         const messItem = await MessItem.findOne({ name: exactNameRegex(itemName) });
         if (!messItem) throw new Error(`Item "${itemName}" not found in catalog`);
 
-        if (messItem.quantity < quantityIssued) {
+        const taken = await MessItem.findOneAndUpdate({ _id: messItem._id, quantity: { $gte: quantityIssued } }, { $inc: { quantity: -quantityIssued } });
+        if (!taken) {
           throw new Error(`Insufficient stock: available ${messItem.quantity} ${messItem.uom}, requested ${quantityIssued}`);
         }
-
-        // Decrement stock
-        messItem.quantity -= quantityIssued;
-        await messItem.save();
 
         await DailyGroceriesSupply.create({
           itemName: messItem.name,
@@ -758,24 +771,24 @@ router.post('/groceries-supplies/bulk-import', protect, authorize('admin', 'mess
         imported++;
       } catch (err) {
         failed++;
-        errors.push({ row: i + 1, itemName: row.itemName || '—', reason: err.message });
+        errors.push({ row: i + 1, itemName: row.itemName || '—', reason: rowError(err) });
       }
     }
 
     res.json({ imported, failed, errors });
   } catch (err) {
-    res.status(500).json({ message: err.message || 'Bulk import groceries supplies failed' });
+    fail(res, err, 'Bulk import groceries supplies failed');
   }
 });
 
 // ── VEGETABLES CONSUMPTION & DAMAGE ROUTES ──
 
 // GET /api/mess/vegetable-logs - Fetch all vegetable consumption/damage logs
-router.get('/vegetable-logs', protect, async (req, res) => {
+router.get('/vegetable-logs', protect, authorize(...READ_MESS), async (req, res) => {
   try {
     const logs = await MessVegetableLog.find()
       .populate('item', 'name nameTelugu category uom quantity')
-      .populate('recordedBy', 'name email')
+      .populate('recordedBy', 'name')
       .sort({ date: -1 });
     res.json(logs);
   } catch (err) {
@@ -832,7 +845,7 @@ router.post('/vegetable-logs', protect, authorize('admin', 'mess', 'mess_staff')
 
     res.status(201).json(newLog);
   } catch (err) {
-    res.status(400).json({ message: err.message || 'Failed to record vegetable log' });
+    fail(res, err, 'Failed to record vegetable log');
   }
 });
 

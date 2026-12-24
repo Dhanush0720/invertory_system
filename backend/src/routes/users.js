@@ -5,6 +5,7 @@ const User = require('../models/User');
 const { protect, authorize } = require('../middleware/auth');
 const { USER_ROLES, isStrongPassword, isValidObjectId, isValidEmail, normalizeEmail, sanitizeText } = require('../utils/validation');
 
+const fail = require('../utils/fail');
 const { normalizePhone } = require('../services/whatsapp');
 // WhatsApp number for password-reset codes. '' clears it. Returns { phone } or { error }.
 async function phoneFrom(raw, selfId) {
@@ -32,7 +33,7 @@ router.get('/', protect, authorize('admin'), async (req, res) => {
     const users = await User.find().select(HIDDEN).sort('-createdAt');
     res.json(users);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    fail(res, err);
   }
 });
 
@@ -59,7 +60,7 @@ router.post('/', protect, authorize('admin'), async (req, res) => {
     const user = await User.create({ name, email, password: hashed, role, ...(ph.phone ? { phone: ph.phone } : {}) });
     res.status(201).json({ id: user._id, name: user.name, email: user.email, role: user.role, phone: user.phone });
   } catch (err) {
-    res.status(400).json({ message: err.message });
+    fail(res, err);
   }
 });
 
@@ -82,7 +83,8 @@ router.put('/:id', protect, authorize('admin'), async (req, res) => {
     }
 
     if (req.body.isActive !== undefined) {
-      updates.isActive = Boolean(req.body.isActive);
+      if (typeof req.body.isActive !== 'boolean') return res.status(400).json({ message: 'isActive must be true or false' }); // the text "false" would otherwise switch an account ON
+      updates.isActive = req.body.isActive;
     }
 
     const ph = await phoneFrom(req.body.phone, req.params.id);
@@ -108,10 +110,10 @@ router.put('/:id', protect, authorize('admin'), async (req, res) => {
       return res.status(400).json({ message: 'You cannot deactivate your own account' });
     }
 
-    const user = await User.findByIdAndUpdate(req.params.id, { $set: updates, ...(Object.keys(unset).length ? { $unset: unset } : {}) }, { new: true }).select(HIDDEN);
+    const user = await User.findByIdAndUpdate(req.params.id, { $set: updates, ...(Object.keys(unset).length ? { $unset: unset } : {}) }, { returnDocument: 'after' }).select(HIDDEN);
     res.json(user);
   } catch (err) {
-    res.status(400).json({ message: err.message });
+    fail(res, err);
   }
 });
 
@@ -132,7 +134,7 @@ router.delete('/:id', protect, authorize('admin'), async (req, res) => {
     await user.deleteOne();
     res.json({ message: 'User deleted' });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    fail(res, err);
   }
 });
 

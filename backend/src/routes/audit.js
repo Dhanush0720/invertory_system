@@ -9,7 +9,7 @@ const { escapeRegex, sanitizeText } = require('../utils/validation');
 router.get('/', protect, authorize('admin'), async (req, res) => {
   try {
     const page = Math.max(1, parseInt(req.query.page) || 1);
-    const limit = Math.min(200, parseInt(req.query.limit) || 50);
+    const limit = Math.min(200, Math.max(1, parseInt(req.query.limit) || 50));
     const skip = (page - 1) * limit;
 
     // Query values are user input: force them to plain strings and escape them before using them as regexes.

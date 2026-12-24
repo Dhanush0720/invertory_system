@@ -3,7 +3,8 @@ const router  = express.Router();
 const Item    = require('../models/Item');
 const Distribution = require('../models/Distribution');
 const Department = require('../models/Department');
-const { protect } = require('../middleware/auth');
+const { protect, authorize, READ_INVENTORY } = require('../middleware/auth');
+const fail = require('../utils/fail');
 
 // ── Simple in-memory cache (60 seconds TTL) — invalidated on demand
 let _statsCache = null;
@@ -12,7 +13,7 @@ const CACHE_TTL_MS = 60_000; // 1 minute
 
 function invalidateStatsCache() { _statsCache = null; _statsCacheExpiry = 0; }
 
-router.get('/stats', protect, async (req, res) => {
+router.get('/stats', protect, authorize(...READ_INVENTORY), async (req, res) => {
   if (_statsCache && Date.now() < _statsCacheExpiry) {
     return res.json(_statsCache);
   }
@@ -269,8 +270,7 @@ router.get('/stats', protect, async (req, res) => {
     _statsCacheExpiry = Date.now() + CACHE_TTL_MS;
     res.json(payload);
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: err.message });
+    fail(res, err);
   }
 });
 

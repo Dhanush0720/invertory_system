@@ -4,7 +4,8 @@ const Vendor = require('../models/Vendor');
 const Department = require('../models/Department');
 const Particular = require('../models/Particular');
 const Item = require('../models/Item');
-const { protect, authorize } = require('../middleware/auth');
+const { protect, authorize, READ_INVENTORY, READ_MESS } = require('../middleware/auth');
+const fail = require('../utils/fail');
 const { sanitizeMasterPayload } = require('../utils/validation');
 
 const getModel = (type) => {
@@ -16,16 +17,16 @@ const getModel = (type) => {
   }
 };
 
-router.get('/data/suggestions', protect, async (req, res) => {
+router.get('/data/suggestions', protect, authorize(...READ_INVENTORY), async (req, res) => {
   try {
     const itemNames = await Item.distinct('itemName');
     res.json({ itemNames });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    fail(res, err);
   }
 });
 
-router.get('/:type', protect, async (req, res) => {
+router.get('/:type', protect, authorize(...READ_MESS), async (req, res) => {
   const Model = getModel(req.params.type);
   if (!Model) return res.status(400).json({ message: 'Invalid type' });
 
@@ -33,7 +34,7 @@ router.get('/:type', protect, async (req, res) => {
     const data = await Model.find().sort('name');
     res.json(data);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    fail(res, err);
   }
 });
 
@@ -50,7 +51,7 @@ router.post('/:type', protect, authorize('admin'), async (req, res) => {
     res.status(201).json(newItem);
   } catch (err) {
     if (err.code === 11000) return res.status(400).json({ message: 'Name already exists' });
-    res.status(500).json({ error: err.message });
+    fail(res, err);
   }
 });
 
@@ -62,12 +63,12 @@ router.put('/:type/:id', protect, authorize('admin'), async (req, res) => {
     const { payload, error } = sanitizeMasterPayload(req.params.type, req.body);
     if (error) return res.status(400).json({ message: error });
 
-    const updated = await Model.findByIdAndUpdate(req.params.id, payload, { new: true, runValidators: true });
+    const updated = await Model.findByIdAndUpdate(req.params.id, payload, { returnDocument: 'after', runValidators: true });
     if (!updated) return res.status(404).json({ message: 'Not found' });
     res.json(updated);
   } catch (err) {
     if (err.code === 11000) return res.status(400).json({ message: 'Name already exists' });
-    res.status(500).json({ error: err.message });
+    fail(res, err);
   }
 });
 
@@ -79,7 +80,7 @@ router.delete('/:type/:id', protect, authorize('admin'), async (req, res) => {
     await Model.findByIdAndDelete(req.params.id);
     res.status(200).json({ message: 'Deleted successfully' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    fail(res, err);
   }
 });
 
